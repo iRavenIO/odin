@@ -51,3 +51,30 @@ jobs:
       - name: What the stack said
         if: failure()
         run: docker compose -f dev/compose.yaml logs --tail 200
+
+  quickstart:
+    # What the page "Quickstart" of the site tells a stranger, word for word.
+    name: Follow the quickstart
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: dev/up.sh
+      - run: make build && ./bin/odin version
+      - name: Make the tables and start the settings service
+        run: |
+          set -a; . dev/stack.env; set +a
+          bin/odin migrate
+          bin/odin config > said.txt 2>&1 &
+          for _ in $(seq 30); do
+            if grep -q 'odin setup code: ' said.txt; then exit 0; fi
+            sleep 1
+          done
+          cat said.txt
+          exit 1
+      - run: dev/down.sh -v

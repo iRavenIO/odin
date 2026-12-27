@@ -1,0 +1,262 @@
+// Package blob reads and writes the object store, always under the tenant's and the product's own path.
+package blob
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/ids"
+)
+
+// Config says where the store is and whose path is used.
+type Config struct {
+	Endpoint, Region, Bucket, AccessKey, SecretKey string
+	Tenant, Product                                string
+	// VirtualHost puts the bucket into the host's name; without it the bucket is in the path.
+	VirtualHost bool
+	// Dial, if set, makes every connection, and no proxy of the environment is used.
+	Dial func(ctx context.Context, network, address string) (net.Conn, error)
+}
+
+// Store is one product's part of the bucket.
+type Store struct {
+	c              *minio.Client
+	bucket, prefix string
+}
+
+// Object is one entry of a list. Key is without the tenant's and the product's path.
+type Object struct {
+	Key      string
+	Size     int64
+	Modified time.Time
+}
+
+// Open prepares the client. It sends nothing.
+func Open(cfg Config) (*Store, error) {
+	u, err := url.Parse(cfg.Endpoint)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, errors.New("blob: the endpoint is not http:// or https://")
+	}
+	if !ids.Valid(cfg.Tenant, "tnt") || cfg.Product == "" || strings.Contains(cfg.Product, "/") {
+		return nil, errors.New("blob: a tenant and a product are needed")
+	}
+	o := &minio.Options{Creds: credentials.NewStaticV4(cfg.AccessKey, cfg.SecretKey, ""),
+		Secure: u.Scheme == "https", Region: cfg.Region, BucketLookup: minio.BucketLookupPath}
+	if cfg.VirtualHost {
+		o.BucketLookup = minio.BucketLookupDNS
+	}
+	if cfg.Dial != nil {
+		t, err := minio.DefaultTransport(o.Secure)
+		if err != nil {
+			return nil, errors.New("blob: the connection cannot be prepared")
+		}
+		t.DialContext, t.Proxy = cfg.Dial, nil
+		o.Transport = t
+	}
+	c, err := minio.New(u.Host, o)
+	if err != nil {
+		return nil, errors.New("blob: the settings of the object store are wrong")
+	}
+	return &Store{c, cfg.Bucket, cfg.Tenant + "/" + cfg.Product + "/"}, nil
+}
+
+var errKey = errors.New("blob: not a key")
+
+func (s *Store) path(key string) (string, error) {
+	if key == "" || len(key) > 900 {
+		return "", errKey
+	}
+	for _, part := range strings.Split(key, "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", errKey
+		}
+	}
+	return s.prefix + key, nil
+}
+
+func fault(err error) error {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) {
+		return err
+	}
+	if minio.ToErrorResponse(err).Code == "NoSuchKey" {
+		return errs.New("not_found")
+	}
+	r := minio.ToErrorResponse(err)
+	return &refusal{errs.New("store_unavailable", map[string]any{"store": "object"}), r.Code, r.StatusCode}
+}
+
+// refusal keeps the store's code and status beside the error that is told. The store's own words are dropped.
+type refusal struct {
+	told   *errs.Error
+	code   string
+	status int
+}
+
+func (r *refusal) Error() string { return r.told.Error() }
+func (r *refusal) Unwrap() error { return r.told }
+
+// Refusal gives the code and HTTP status the store answered with; both are empty when it did not answer.
+func Refusal(err error) (code string, status int) {
+	var r *refusal
+	if errors.As(err, &r) {
+		return r.code, r.status
+	}
+	return "", 0
+}
+
+// unknownPart is the length of a part when the size of an object is not known. The client holds one part in memory,
+// and without this it takes parts of about 512 MB. At most 10,000 parts make an object, so 160 GB fit.
+const unknownPart = 16 << 20
+
+// Put writes an object, over an older one if there is one. A size of -1 is one that is not known.
+func (s *Store) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	o := minio.PutObjectOptions{ContentType: "application/octet-stream"}
+	if size < 0 {
+		o.PartSize = unknownPart
+	}
+	_, err = s.c.PutObject(ctx, s.bucket, p, r, size, o)
+	return fault(err)
+}
+
+// PutIfAbsent writes an object only if there is none, and tells whether it did. Of several writers one succeeds.
+// The size must be known: the condition holds for an upload in one piece.
+func (s *Store) PutIfAbsent(ctx context.Context, key string, r io.Reader, size int64) (bool, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return false, err
+	}
+	if size < 0 {
+		return false, errors.New("blob: the size must be known")
+	}
+	o := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true}
+	o.SetMatchETagExcept("*")
+	_, err = s.c.PutObject(ctx, s.bucket, p, r, size, o)
+	if minio.ToErrorResponse(err).StatusCode == http.StatusPreconditionFailed {
+		return false, nil
+	}
+	return err == nil, fault(err)
+}
+
+// Get opens an object. The caller closes it.
+func (s *Store) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	return s.get(ctx, key, minio.GetObjectOptions{})
+}
+
+// GetRange opens length bytes of an object from offset on.
+func (s *Store) GetRange(ctx context.Context, key string, offset, length int64) (io.ReadCloser, error) {
+	var o minio.GetObjectOptions
+	if offset < 0 || length < 1 {
+		return nil, errors.New("blob: not a range")
+	}
+	if err := o.SetRange(offset, offset+length-1); err != nil {
+		return nil, errors.New("blob: not a range")
+	}
+	return s.get(ctx, key, o)
+}
+
+func (s *Store) get(ctx context.Context, key string, o minio.GetObjectOptions) (io.ReadCloser, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return nil, err
+	}
+	// The core call sends the request at once, so a missing object is known here and not at the first read.
+	body, _, _, err := (&minio.Core{Client: s.c}).GetObject(ctx, s.bucket, p, o)
+	if err != nil {
+		return nil, fault(err)
+	}
+	return body, nil
+}
+
+// Delete removes an object. A missing one is success.
+func (s *Store) Delete(ctx context.Context, key string) error {
+	p, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	err = fault(s.c.RemoveObject(ctx, s.bucket, p, minio.RemoveObjectOptions{}))
+	if errs.Is(err, "not_found") {
+		return nil
+	}
+	return err
+}
+
+// List returns up to 1,000 objects whose key begins with prefix, in order, after the key after.
+func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	o := minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true}
+	if after != "" {
+		o.StartAfter = s.prefix + after
+	}
+	var out []Object
+	for i := range s.c.ListObjects(ctx, s.bucket, o) {
+		if i.Err != nil {
+			return nil, fault(i.Err)
+		}
+		out = append(out, Object{strings.TrimPrefix(i.Key, s.prefix), i.Size, i.LastModified})
+		if len(out) == 1000 {
+			break
+		}
+	}
+	return out, nil
+}
+
+// Presign makes an address that allows one method on one object for a while.
+func (s *Store) Presign(ctx context.Context, method, key string, life time.Duration) (string, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return "", err
+	}
+	if method != http.MethodGet && method != http.MethodPut {
+		return "", errors.New("blob: only GET and PUT are signed")
+	}
+	u, err := s.c.Presign(ctx, method, s.bucket, p, life, nil)
+	if err != nil {
+		return "", fault(err)
+	}
+	return u.String(), nil
+}
+
+// signable are the headers PresignPut may bind an upload to. Others (an ACL, a storage class, the
+// host) are refused, so a caller cannot give the uploader more than one object of one form.
+var signable = map[string]bool{"Content-Type": true, "Content-Length": true, "Content-Md5": true, "X-Amz-Checksum-Sha256": true}
+
+// PresignPut makes an address for one upload of one object for a while. The headers are signed
+// with it: the uploader must send each of them with the same value, or the store refuses. With
+// Content-Length and X-Amz-Checksum-Sha256 that fixes the size and the bytes of the object.
+func (s *Store) PresignPut(ctx context.Context, key string, headers http.Header, life time.Duration) (string, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return "", err
+	}
+	if len(headers) == 0 {
+		return "", errors.New("blob: PresignPut needs the headers to sign")
+	}
+	signed := http.Header{}
+	for name, values := range headers {
+		name = http.CanonicalHeaderKey(name)
+		if !signable[name] || len(values) != 1 || values[0] == "" {
+			return "", errors.New("blob: this header cannot be signed: " + name)
+		}
+		signed.Set(name, values[0])
+	}
+	u, err := s.c.PresignHeader(ctx, http.MethodPut, s.bucket, p, life, nil, signed)
+	if err != nil {
+		return "", fault(err)
+	}
+	return u.String(), nil
+}

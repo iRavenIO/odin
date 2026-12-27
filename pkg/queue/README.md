@@ -1,0 +1,94 @@
+# pkg/queue
+
+The messages between products, over NATS JetStream. Delivery is at least once.
+
+| File | What it does |
+|---|---|
+| `queue.go` | `Open`, `Publish`, `Consume` |
+| `streams.go` | The streams, their sizes, and `EnsureStreams` |
+| `batch.go` | `ConsumeBatch`, `Delivery.Refuse`, `Delivery.Later` and `Waiting`; a `Delivery` carries `Sequence`, its place in the stream, and `Arrived`, when the queue took it: the queue's own time, the same at each delivery |
+| `each.go` | `ConsumeEach`: several messages at once, each acknowledged by itself; `PublishAs`: an id of the caller's own |
+| `follow.go` | `Follow`: every copy gets each message |
+| `plain.go` | Messages that no stream keeps, on `odin.live.*` |
+
+## Use
+
+```go
+q, err := queue.Open("nats://127.0.0.1:4222", tenant)
+if err != nil {
+	return err
+}
+defer q.Close()
+err = q.Publish(ctx, "odin.saga.trace.deleted", queue.Actor{}, map[string]string{"id": id})
+```
+
+A handler of `ConsumeBatch` can end a message or leave one for later, while the others are acknowledged:
+
+```go
+for _, d := range batch {
+	switch {
+	case cannotEverBeHandled(d):
+		d.Refuse()
+	case notYet(d):
+		d.Later(30 * time.Second)
+	}
+}
+return nil
+```
+
+## Streams
+
+| Stream | Kept | A message goes | At most, each copy | Small | What it holds |
+|---|---|---|---|---|---|
+| `EVENTS` | 14 days | after its time | 4 GiB | 1 GiB | ids and numbers, about 1 KB each |
+| `MAIL` | 1 hour | when acknowledged | 64 MiB | 16 MiB | a mail's values, about 1 KB each |
+| `TRACE` | 24 hours | when acknowledged | 2 GiB | 512 MiB | one span, up to 1 MiB |
+| `WEBHOOK` | 5 days | when acknowledged | 256 MiB | 64 MiB | one delivery, about 1 KB |
+
+The reckoning:
+
+- `EVENTS` keeps everything for 14 days. 4 GiB is about 4 million messages of 1 KB, or 290,000 a day. An installation with more fills it, and then new events, usage records among them, are refused until old ones end.
+- `TRACE` holds only what Saga has not yet taken. 2 GiB is 2,000 spans of the largest size, or 100,000 of 20 KB.
+- `MAIL` takes 64,000 mails in an hour, `WEBHOOK` 250,000 deliveries that wait.
+- The sum is 6.4 GiB. `RoomNeeded` gives it with the locks: 6,779,043,840 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
+
+The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,695,547,392 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own.
+
+`TRACE` is Saga's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all. It never removes one.
+
+`EnsureStreams` also changes a stream that is there. The server cannot turn a stream that keeps its messages into a work queue, so it is made anew, and only if no message in it waits for a reader. A subject with no consumer counts as waiting. Otherwise the stream stays as it is, one log event `queue.stream_kept_old_form` says so, `OldForm` names it, and `odin migrate` prints it. Run `migrate` again later. A bound is not lowered below what a stream holds, because the server would remove the oldest messages.
+
+To bring the development stack to these settings:
+
+```sh
+set -a; . dev/stack.env; set +a
+go run ./cmd/odin migrate
+```
+
+## Depends on
+
+`pkg/errs`, `pkg/ids`, `pkg/logx`, `pkg/clock` and `nats.go`. All services use it.
+
+## Rules
+
+- A subject is `odin.<product>.<thing>.<what happened>` or `odin.cmd.<product>.<verb>`.
+- A handler must do no harm when a message comes again.
+- A message left with `Later` waits 1 second to 5 minutes. It comes again as often as it is left, until the stream's time is over. It is not dropped for that: `ConsumeBatch` sets no highest number of deliveries. `Refuse` wins over `Later`. A batch that fails comes again whole.
+- A message left for later counts as not acknowledged. The server gives no new message once `4 * Max + MaxLater` are in that state. `MaxLater` is 10,000 by default, so up to 10,000 left messages never hold up new ones.
+- A message left for later is also the oldest that waits, for `Waiting`.
+- A stream of commands is a work queue: its consumers must not take the same subject, and each must read from the first message.
+- `Consume` does not come back by itself when its stream is made anew. Restart the service, or use `ConsumeBatch`, which does.
+- A consumer is named `<product>-<service>-<purpose>`.
+- `Consume` tries a message for 24 hours, then drops it and raises `<product>.consumer.stuck`.
+- A message of another tenant is not handled.
+- Installations that share a server have an account each. The user and password in `ODIN_QUEUE_URL` choose it.
+- The streams are `EVENTS`, `MAIL`, `TRACE` and `WEBHOOK`. A migration makes them and keeps them to their settings.
+
+## Test
+
+```sh
+go test ./pkg/queue
+go test -tags=integration ./pkg/queue
+```
+
+The second needs the development stack. The test of two accounts builds and starts a server of its own. The tests of streams make streams with names of their own and remove them. Tests that call `EnsureStreams`, here and in other packages, bring the installation's own streams to these settings.

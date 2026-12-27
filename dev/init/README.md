@@ -1,0 +1,33 @@
+# dev/init
+
+The scripts that prepare the development stack after it starts. `dev/compose.yaml` runs them; you do not.
+
+| File | What it does |
+|---|---|
+| `keyservice.sh` | Turns on the transit engine, makes the keys and one policy per product |
+| `cache.sh` | Gives the one cache node every slot |
+| `bucket.sh` | Makes the bucket `odin-dev` |
+| `clickhouse.sql` | Makes the databases `odin`, `huginn` and `saga` |
+
+## Use
+
+`dev/up.sh` runs the first three. To run them again:
+
+```sh
+docker compose -f dev/compose.yaml up keyservice-init cache-init rustfs-init
+```
+
+`clickhouse.sql` runs only when ClickHouse starts with an empty volume.
+
+## Depends on
+
+The images named in `dev/compose.yaml`.
+
+## Rules
+
+- Each script can run twice without harm.
+- A key is named `odin-<product>-<purpose>`. A product opens its own settings and only Odin seals them. A new key is added here and to the list in `dev/check.sh`.
+
+## Test
+
+`dev/check.sh` checks the keys, the slots, the bucket and the databases.

@@ -1,0 +1,41 @@
+# pkg/credential
+
+Finds out who is calling, from a token that Heimdall signed or a key that Heimdall published. It asks no service for each request.
+
+| File | What it does |
+|---|---|
+| `credential.go` | `Verifier`, `Middleware`, `Caller`, `From`, `With` |
+| `acting.go` | A key that names a user: the user's published record |
+
+## Use
+
+```go
+v := credential.NewVerifier(credential.Config{BaseURL: base, Tenant: tenant}, c, clock.System{})
+handler := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	who := credential.From(r.Context()) // who.Kind: anonymous, user, key or internal
+}))
+```
+
+## Depends on
+
+`pkg/cache`, `pkg/clock`, `pkg/errs`, `pkg/httpx`, `pkg/ids`, `pkg/logx`. Odin, Heimdall, Huginn, Saga, Muninn, `pkg/authz` and `pkg/testkit` use it.
+
+## Rules
+
+- A request without `Authorization` is anonymous. A wrong credential is refused at once.
+- A token is ES256, with Heimdall's signing keys from `<base>/heimdall/.well-known/jwks.json`. The keys are read again hourly and are used for up to a day while Heimdall does not answer.
+- A key begins with `odk_`. Only its SHA-256 hash is looked up.
+- Only a token with `first_party: true` acts as the user. Any other is another application's: `Caller.App`, no `Role`, and `Scopes` from the claim `scope` (at most 20, each 1 to 64 of `a-z0-9._`, or the token is refused).
+- `Caller.Rights` is there only for the role `manager` in a token of one of the platform's own applications. A claim `rights` of another form, or with more than 20 entries, is no right.
+- `Caller.OwnApp` is true only with `App`, and only when the claim `own_app` is exactly `true` and the token names a client. A service's token with the claim is refused. A token that has both `first_party` and `own_app`, with whatever values, is refused.
+- A revocation takes effect within 5 seconds.
+- A key names a user with the header `odin-user` only with the scope `act_for_user`, unless it is that user's own key.
+- Such a user must have the published record `heimdall:user:<id>`, or the call is `403 forbidden`. The caller then has the user's `Groups` and `Attrs`, and the role in `ActingRole`, which gives no permission. The record is remembered for 4 seconds.
+- `Verifier.Published(ctx, user)` reads that record for a service whose rules read the role and the attributes of the owner of a user's own key. A record that is missing or of another form is "not found"; only a cache that does not answer is an error. It gives no permission.
+- A revocation entry that cannot be read refuses. A wrong entry never admits.
+
+## Test
+
+```sh
+go test ./pkg/credential
+```

@@ -1,0 +1,555 @@
+// Package credential finds out who is calling: from a token signed by Heimdall, or from a key that Heimdall
+// has published. It asks no other service.
+package credential
+
+import (
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/iRavenIO/odin/pkg/cache"
+	"github.com/iRavenIO/odin/pkg/clock"
+	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/httpx"
+	"github.com/iRavenIO/odin/pkg/ids"
+	"github.com/iRavenIO/odin/pkg/logx"
+)
+
+// The kinds of a caller.
+const (
+	Anonymous = "anonymous"
+	User      = "user"
+	Key       = "key"
+	Internal  = "internal"
+)
+
+// OpenID is the scope of a sign-in. A rule whose UserScope it is takes no key.
+const OpenID = "openid"
+
+// The most scopes a token may carry, and the form of one.
+const maxScopes = 20
+
+var scopeForm = regexp.MustCompile(`^[a-z0-9._]{1,64}$`)
+
+// RoleManager is the role whose rights stand in the token. No other caller has Rights.
+const RoleManager = "manager"
+
+// The most rights that a token may name.
+const maxRights = 20
+
+// ActForUser is the scope a key needs to name a user with the header odin-user.
+const ActForUser = "act_for_user"
+
+const (
+	internalClient = "odin-internal"
+	maxToken       = 4096
+	keyMemory      = 30 * time.Second
+	ownKeyMemory   = 4 * time.Second // a user's own key: suspending the user removes the record, and nothing else says so
+	revokedMemory  = 4 * time.Second // a revocation takes effect within 5 seconds, the reading of the entry included
+	keySetLife     = time.Hour
+	keySetRetry    = time.Minute
+	keySetFirst    = 5 * time.Second // between two tries while no key was ever read
+	keySetKept     = 24 * time.Hour
+	usedLife       = 90000 * time.Second
+	maxRemembered  = 20000
+)
+
+// Caller is who is calling.
+type Caller struct {
+	Tenant, Kind, User, Role, Client, Session, Key, RequestID string
+	Groups, Scopes                                            []string
+	Attrs                                                     map[string]string
+	// App says that the user signed in to another application, which holds no more than the user allowed it on
+	// the consent page: Scopes. Such a caller has no role.
+	App bool
+	// OwnApp says that the owner marked that application as the installation's own. It is true only with App. The id
+	// of a client is public, so the mark proves little: it is for the user's own things and for data that every
+	// signed-in user may read, never for a role.
+	OwnApp bool
+	// ActingRole is the role of the user that an installation key names with the header odin-user. Rules of a
+	// product may read it. It never gives a permission: Role stays empty for every key.
+	ActingRole string
+	// Maker is, for a key, the user who made it, and empty where that is not known. It is for counting the keys of
+	// one maker together and never gives a permission.
+	Maker string
+	// Rights are what the owner lets a manager do: permissions, or a permission for one thing behind a colon. Package
+	// authz reads them. Only a token with the role manager of one of the platform's own applications has them.
+	Rights []string
+}
+
+type callerKey struct{}
+
+// From returns the caller of the request. Before the middleware ran it is anonymous.
+func From(ctx context.Context) Caller {
+	if c, ok := ctx.Value(callerKey{}).(Caller); ok {
+		return c
+	}
+	return Caller{Kind: Anonymous}
+}
+
+// With puts a caller into a context.
+func With(ctx context.Context, c Caller) context.Context {
+	return context.WithValue(ctx, callerKey{}, c)
+}
+
+// Info gives the rate limits and the idempotency answers the caller in the form they need.
+func Info(ctx context.Context) httpx.CallerInfo {
+	c := From(ctx)
+	i := httpx.CallerInfo{Kind: c.Kind, Subject: c.User, Key: c.Key}
+	if c.App {
+		i.App = c.Client
+	}
+	if c.Key != "" {
+		// Two keys that act for one user do not share answers, nor does one key for two users.
+		i.Subject = c.Key
+		if c.User != "" {
+			i.Subject += "+" + c.User
+		}
+	}
+	return i
+}
+
+// Config is what the check needs to know of the installation.
+type Config struct {
+	BaseURL string // the installation's base address
+	Tenant  string // the installation's tenant
+	HTTP    *http.Client
+}
+
+// Verifier checks credentials.
+type Verifier struct {
+	cfg   Config
+	cache cache.Client
+	clock clock.Clock
+	keys  keySet
+
+	mu      sync.Mutex
+	records map[string]remembered // published key records, by hash
+	revoked map[string]remembered // revocation entries, by cache key
+	users   map[string]remembered // published user records, by cache key
+	used    map[string]string     // key id to the last date reported
+}
+
+type remembered struct {
+	value string
+	found bool
+	until time.Time
+}
+
+// NewVerifier makes a Verifier. It fetches nothing until the first token arrives.
+func NewVerifier(cfg Config, c cache.Client, clk clock.Clock) *Verifier {
+	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.HTTP == nil {
+		cfg.HTTP = &http.Client{Timeout: 2 * time.Second}
+	}
+	return &Verifier{cfg: cfg, cache: c, clock: clk, records: map[string]remembered{},
+		revoked: map[string]remembered{}, users: map[string]remembered{}, used: map[string]string{},
+		keys: keySet{address: cfg.BaseURL + "/heimdall/.well-known/jwks.json", http: cfg.HTTP, clock: clk}}
+}
+
+// Middleware fills the Caller. Without a credential the caller is anonymous; a wrong one is refused at once.
+func (v *Verifier) Middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := v.check(r)
+		if err != nil {
+			httpx.WriteError(w, r, err)
+			return
+		}
+		c.Tenant = v.cfg.Tenant
+		c.RequestID = httpx.RequestID(r)
+		httpx.SetCallerKind(r.Context(), c.Kind)
+		next.ServeHTTP(w, r.WithContext(With(r.Context(), c)))
+	})
+}
+
+func (v *Verifier) check(r *http.Request) (Caller, error) {
+	headers := r.Header.Values("Authorization")
+	if len(headers) == 0 {
+		return Caller{Kind: Anonymous}, nil
+	}
+	scheme, value, _ := strings.Cut(headers[0], " ")
+	if len(headers) > 1 || !strings.EqualFold(scheme, "Bearer") {
+		return Caller{}, errs.New("invalid_token")
+	}
+	if strings.HasPrefix(value, "odk_") {
+		return v.key(r.Context(), value, r.Header.Values("odin-user"))
+	}
+	return v.token(r.Context(), value)
+}
+
+type claims struct {
+	jwt.RegisteredClaims
+	Tenant  string            `json:"tid"`
+	Session string            `json:"sid"`
+	Client  string            `json:"cid"`
+	Role    string            `json:"role"`
+	Groups  []string          `json:"groups"`
+	Attrs   map[string]string `json:"attrs"`
+	// These are read as whatever they are, so that no form of them is taken for the right one.
+	FirstParty any `json:"first_party"`
+	OwnApp     any `json:"own_app"`
+	Scope      any `json:"scope"`
+	Rights     any `json:"rights"`
+}
+
+// rights reads the rights claim: a list of texts. Whatever has another form gives no right.
+func rights(claim any) []string {
+	list, ok := claim.([]any)
+	if !ok || len(list) > maxRights {
+		return nil
+	}
+	out := make([]string, 0, len(list))
+	for _, one := range list {
+		text, ok := one.(string)
+		if !ok {
+			return nil
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
+// scopes reads the scope claim: names separated by single spaces. No claim is no scope.
+func scopes(claim any) ([]string, bool) {
+	if claim == nil || claim == "" {
+		return nil, true
+	}
+	text, ok := claim.(string)
+	if !ok || strings.Count(text, " ") >= maxScopes {
+		return nil, false
+	}
+	out := strings.Split(text, " ")
+	return out, !slices.ContainsFunc(out, func(s string) bool { return !scopeForm.MatchString(s) })
+}
+
+func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
+	refused := errs.New("invalid_token")
+	if len(raw) > maxToken {
+		return Caller{}, refused
+	}
+	var c claims
+	var fetch error
+	parser := jwt.NewParser(jwt.WithValidMethods([]string{"ES256"}), jwt.WithoutClaimsValidation(), jwt.WithStrictDecoding())
+	_, err := parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
+		kid, _ := t.Header["kid"].(string)
+		k, err := v.keys.find(ctx, kid)
+		if errors.Is(err, errNoKeySet) {
+			fetch = err
+		}
+		return k, err
+	})
+	if fetch != nil {
+		// The token was not judged: Heimdall's keys could not be read. To call it invalid would sign the user out.
+		return Caller{}, errs.New("store_unavailable")
+	}
+	if err != nil {
+		return Caller{}, refused
+	}
+	now := v.clock.Now()
+	if c.Issuer != v.cfg.BaseURL+"/heimdall" || c.Tenant != v.cfg.Tenant || !slices.Contains(c.Audience, "odin") ||
+		c.ExpiresAt == nil || !now.Before(c.ExpiresAt.Time) ||
+		c.IssuedAt == nil || c.IssuedAt.After(now.Add(time.Minute)) {
+		return Caller{}, refused
+	}
+	// Heimdall never writes both, whatever they say.
+	if c.FirstParty != nil && c.OwnApp != nil {
+		return Caller{}, refused
+	}
+	if c.Client == internalClient {
+		if c.OwnApp != nil { // the mark is of an application
+			return Caller{}, refused
+		}
+		return Caller{Kind: Internal, Client: c.Client}, nil
+	}
+	if !ids.Valid(c.Subject, "usr") || !ids.Valid(c.Session, "ses") {
+		return Caller{}, refused
+	}
+	if _, found, err := v.revocation(ctx, "ses", c.Session); err != nil || found {
+		return Caller{}, or(err, refused)
+	}
+	at, found, err := v.revocation(ctx, "usr", c.Subject)
+	if err != nil {
+		return Caller{}, err
+	}
+	if found && revokedAfter(at, c.IssuedAt.Time) {
+		return Caller{}, refused
+	}
+	granted, ok := scopes(c.Scope)
+	if !ok {
+		return Caller{}, refused
+	}
+	// Ceilings and rules hang on the groups and attributes, so they hold for an application's calls too.
+	out := Caller{Kind: User, User: c.Subject, Client: c.Client, Session: c.Session, Groups: c.Groups, Attrs: c.Attrs}
+	// Only the platform's own applications act as the user. Whatever does not say so plainly is another one.
+	if c.FirstParty != true {
+		out.App, out.OwnApp, out.Scopes = true, c.OwnApp == true && c.Client != "", granted
+		return out, nil
+	}
+	out.Role = c.Role
+	if out.Role == RoleManager {
+		out.Rights = rights(c.Rights)
+	}
+	return out, nil
+}
+
+func or(err, other error) error {
+	if err != nil {
+		return err
+	}
+	return other
+}
+
+// revokedAfter tells whether a token was issued before its user was revoked. The entry holds seconds, as iat does.
+// Within one second the order is not known, so the token is refused. An entry that does not hold a time in
+// seconds refuses too: a wrong entry never admits.
+func revokedAfter(entry string, issued time.Time) bool {
+	at, err := strconv.ParseInt(entry, 10, 64)
+	if err != nil || at < 1_000_000_000 || at > 100_000_000_000 {
+		return true
+	}
+	return issued.Unix() <= at
+}
+
+func (v *Verifier) revocation(ctx context.Context, kind, id string) (string, bool, error) {
+	return v.remember(ctx, v.revoked, cache.Key("heimdall", "revoked", kind, id), func(string) time.Duration { return revokedMemory })
+}
+
+// remember reads a cache entry through a short memory. life says how long a value may be kept.
+func (v *Verifier) remember(ctx context.Context, m map[string]remembered, key string, life func(value string) time.Duration) (string, bool, error) {
+	now := v.clock.Now()
+	v.mu.Lock()
+	r, ok := m[key]
+	v.mu.Unlock()
+	if ok && now.Before(r.until) {
+		return r.value, r.found, nil
+	}
+	value, found, err := v.cache.Get(ctx, key)
+	if err != nil {
+		return "", false, err
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if len(m) >= maxRemembered {
+		clear(m)
+	}
+	m[key] = remembered{value, found, now.Add(life(value))}
+	return value, found, nil
+}
+
+var keyForm = regexp.MustCompile(`^odk_([0-9a-hjkmnp-tv-z]{26})_[A-Za-z0-9_-]{43}$`)
+
+type record struct {
+	KeyID     string   `json:"key_id"`
+	User      *string  `json:"user"`
+	Groups    []string `json:"groups"`
+	Scopes    []string `json:"scopes"`
+	ExpiresAt *int64   `json:"expires_at"`
+	// Maker is the user who made the key. A record that an older release wrote has none: the maker is unknown.
+	Maker string `json:"maker"`
+}
+
+// recordLife is how long a key's record may be kept in memory.
+func recordLife(value string) time.Duration {
+	var rec record
+	if json.Unmarshal([]byte(value), &rec) == nil && rec.User != nil {
+		return ownKeyMemory
+	}
+	return keyMemory
+}
+
+func (v *Verifier) key(ctx context.Context, raw string, actFor []string) (Caller, error) {
+	refused := errs.New("invalid_key")
+	m := keyForm.FindStringSubmatch(raw)
+	if m == nil {
+		return Caller{}, refused
+	}
+	sum := sha256.Sum256([]byte(raw))
+	value, found, err := v.remember(ctx, v.records, cache.Key("heimdall", "key", hex.EncodeToString(sum[:])), recordLife)
+	if err != nil {
+		return Caller{}, err
+	}
+	var rec record
+	if !found || json.Unmarshal([]byte(value), &rec) != nil || rec.KeyID != "key_"+m[1] {
+		return Caller{}, refused
+	}
+	now := v.clock.Now()
+	if rec.ExpiresAt != nil && now.UnixMilli() >= *rec.ExpiresAt {
+		return Caller{}, refused
+	}
+	if _, gone, err := v.revocation(ctx, "key", rec.KeyID); err != nil || gone {
+		return Caller{}, or(err, refused)
+	}
+	c := Caller{Kind: Key, Key: rec.KeyID, Scopes: rec.Scopes, Maker: rec.Maker}
+	if rec.User != nil {
+		c.User, c.Groups = *rec.User, rec.Groups
+	}
+	if len(actFor) > 0 {
+		user := actFor[0]
+		if len(actFor) > 1 || !ids.Valid(user, "usr") {
+			return Caller{}, httpx.Invalid("odin-user")
+		}
+		if c.User != "" && c.User != user || c.User == "" && !slices.Contains(rec.Scopes, ActForUser) {
+			return Caller{}, errs.New("forbidden")
+		}
+		// A user's own key has named its user already. Another key names a user who must be published.
+		if c.User == "" {
+			if err := v.actFor(ctx, &c, user); err != nil {
+				return Caller{}, err
+			}
+		}
+	}
+	v.reportUse(ctx, rec.KeyID, now)
+	return c, nil
+}
+
+// reportUse tells Heimdall, once a day per copy, that a key is in use. It never fails a request.
+func (v *Verifier) reportUse(ctx context.Context, key string, now time.Time) {
+	day := now.UTC().Format(time.DateOnly)
+	v.mu.Lock()
+	seen := v.used[key] == day
+	if len(v.used) >= maxRemembered {
+		clear(v.used)
+	}
+	v.used[key] = day
+	v.mu.Unlock()
+	if seen {
+		return
+	}
+	if _, err := v.cache.SetNX(ctx, cache.Key("heimdall", "key_used", key), day, usedLife); err != nil {
+		logx.Event(ctx, "key.use_not_reported", logx.ErrorKind("cache"))
+	}
+}
+
+// keySet holds Heimdall's published signing keys.
+type keySet struct {
+	address string
+	http    *http.Client
+	clock   clock.Clock
+
+	mu      sync.Mutex
+	keys    map[string]*ecdsa.PublicKey
+	read    time.Time // the last successful read
+	tried   time.Time // the last try
+	reading chan struct{}
+}
+
+var (
+	errNoKeySet = errors.New("credential: Heimdall's keys cannot be read")
+	errNoKey    = errors.New("credential: no such key")
+)
+
+// find returns the key with this id. The set is read again once an hour, and at most once a minute when an id
+// is unknown. Until a first read succeeds it is tried every 5 seconds. While Heimdall does not answer, the keys already read are used for up to a day.
+func (s *keySet) find(ctx context.Context, kid string) (*ecdsa.PublicKey, error) {
+	for {
+		now := s.clock.Now()
+		s.mu.Lock()
+		k := s.keys[kid]
+		age := now.Sub(s.read)
+		fresh := s.keys != nil && age < keySetLife
+		usable := s.keys != nil && age < keySetKept
+		if k != nil && fresh {
+			s.mu.Unlock()
+			return k, nil
+		}
+		retry := keySetRetry
+		if s.keys == nil {
+			retry = keySetFirst
+		}
+		if !s.tried.IsZero() && now.Sub(s.tried) < retry && s.reading == nil {
+			s.mu.Unlock()
+			switch {
+			case !usable:
+				return nil, errNoKeySet
+			case k == nil:
+				return nil, errNoKey
+			}
+			return k, nil
+		}
+		if wait := s.reading; wait != nil {
+			s.mu.Unlock()
+			if k != nil && usable {
+				return k, nil
+			}
+			select {
+			case <-wait:
+				continue
+			case <-ctx.Done():
+				return nil, errNoKeySet
+			}
+		}
+		done := make(chan struct{})
+		s.reading, s.tried = done, now
+		s.mu.Unlock()
+
+		// The read serves every waiting request, so it does not end with this one.
+		got, err := s.fetch(context.WithoutCancel(ctx))
+		s.mu.Lock()
+		if err == nil {
+			s.keys, s.read = got, now
+		}
+		s.reading = nil
+		s.mu.Unlock()
+		close(done)
+		if err != nil {
+			logx.Event(ctx, "keys.not_read", logx.ErrorKind("heimdall"))
+		}
+	}
+}
+
+func (s *keySet) fetch(ctx context.Context) (map[string]*ecdsa.PublicKey, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.address, nil)
+	if err != nil {
+		return nil, err
+	}
+	res, err := s.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		return nil, errNoKeySet
+	}
+	var set struct {
+		Keys []struct {
+			Kty, Crv, Kid, X, Y string
+		} `json:"keys"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&set); err != nil {
+		return nil, err
+	}
+	out := map[string]*ecdsa.PublicKey{}
+	for _, k := range set.Keys {
+		x, errX := base64.RawURLEncoding.DecodeString(k.X)
+		y, errY := base64.RawURLEncoding.DecodeString(k.Y)
+		if k.Kty != "EC" || k.Crv != "P-256" || k.Kid == "" || errX != nil || errY != nil {
+			continue
+		}
+		if len(x) != 32 || len(y) != 32 {
+			continue
+		}
+		p, err := ecdsa.ParseUncompressedPublicKey(elliptic.P256(), slices.Concat([]byte{4}, x, y))
+		if err != nil { // the point is not on the curve
+			continue
+		}
+		out[k.Kid] = p
+	}
+	return out, nil
+}

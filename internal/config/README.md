@@ -1,0 +1,52 @@
+# internal/config
+
+The service `config`: Odin's settings, the resources (outside systems), and the installer.
+
+## Files
+
+- `routes.go`: the routes and the permission of each.
+- `settings.go`: the `Service`, and the declarations that products send.
+- `handlers.go`: reading and writing settings over HTTP, and the event of a write.
+- `resources.go`: the resources: reading, testing and saving them.
+- `documents.go`: the documents that the deployment names: bytes for everybody who is signed in.
+- `install.go`: the steps of the installer, the setup code and the first owner.
+- `setup.go`: the command `odin setup`: the steps of the installer from a file, with secrets by the name of a file.
+- `public.go`: the two public routes, `brand` and `portal`.
+- `leftout.go`: what the event of a change leaves out.
+- `locked.go`: settings that the deployment sets and nobody can change.
+- `*_test.go`: the tests. `openapi_test.go` holds `openapi.yaml` to the routes of `config` and of `events`. The `program_*` tests start the built program.
+
+## Use
+
+```sh
+go test -run OpenAPI ./internal/config
+```
+
+## Depends on
+
+`internal/domain`, `internal/store`, `internal/publish`, `internal/resources` and `pkg/`. `internal/app` uses this package.
+
+## Rules
+
+- Only the owner learns why the test of a resource failed. Anybody else gets the cause `failed`, also in `last_test`, after `resources.Tester.Bound`.
+- A secret is never answered and never put into an event.
+- When the old or the new value of a setting holds an email address, `odin.odin.setting.changed` leaves both out and says `left_out: true` (`leftout.go`). A message never holds an email address. The record of events then shows who changed the setting and when, not the value.
+- Every route but those of the documents is open while the installation is not finished, because the installer needs them.
+- A version of a document only rises, also when the document is emptied, and `document_unknown` keeps its name and meaning: an app takes "there are no rules" from a `204` or from this code.
+- The content of a document is in no event, no log and no error.
+- `odin.brand.logo_dark_url` is shown on dark grounds; without it the first logo, `odin.brand.logo_url`, is used. Both have the same rules. The installer's step `brand` does not ask for it.
+- A default is written with the definitions, which are replaced at every start. A value has a row only when somebody set it. So a new default, such as `#FF8A5C` for `odin.brand.color`, reaches whoever never set a value, needs no migration, and changes no value that was set.
+- Tests that make Odin's tables are all in this folder, so that they run one after the other. The program test of `events` is here for that reason.
+
+## Test
+
+```sh
+go test ./internal/config
+go test -tags=integration ./internal/config
+```
+
+The second needs the development stack (`dev/up.sh`).
+
+## Not finished
+
+An address whose domain has one part only, such as `someone@localhost`, is not found by the detector of `pkg/detect`, so such a value stays in the event.

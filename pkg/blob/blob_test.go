@@ -1,0 +1,136 @@
+package blob
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/iRavenIO/odin/pkg/ids"
+)
+
+func store(t *testing.T) (*Store, string) {
+	t.Helper()
+	tenant := ids.New("tnt")
+	s, err := Open(Config{Endpoint: "http://127.0.0.1:1", Region: "us-east-1", Bucket: "bucket", AccessKey: "a", SecretKey: "s", Tenant: tenant, Product: "muninn"})
+	require.NoError(t, err)
+	return s, tenant
+}
+
+func TestPath_AlwaysUnderTenantAndProduct(t *testing.T) {
+	s, tenant := store(t)
+	p, err := s.path("a/b")
+	require.NoError(t, err)
+	require.Equal(t, tenant+"/muninn/a/b", p)
+	for _, bad := range []string{"", "/a", "a//b", "../saga/x", "a/../../x", "a/."} {
+		_, err := s.path(bad)
+		require.Error(t, err, bad)
+	}
+}
+
+func TestOpen_NeedsATenant(t *testing.T) {
+	_, err := Open(Config{Endpoint: "http://a", Product: "muninn"})
+	require.Error(t, err)
+}
+
+func TestPresign_OneMethodOneObject(t *testing.T) {
+	s, tenant := store(t)
+	u, err := s.Presign(context.Background(), http.MethodGet, "a", time.Minute)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(u, "http://127.0.0.1:1/bucket/"+tenant+"/muninn/a?"))
+	_, err = s.Presign(context.Background(), http.MethodDelete, "a", time.Minute)
+	require.Error(t, err)
+}
+
+// With a dial function every connection is made by it, and a proxy of the environment is not asked.
+func TestOpen_DialFunctionMakesEveryConnection(t *testing.T) {
+	t.Setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+	var asked []string
+	s, err := Open(Config{Endpoint: "http://store.example:9000", Region: "r", Bucket: "bucket", AccessKey: "a", SecretKey: "s",
+		Tenant: ids.New("tnt"), Product: "odin", Dial: func(_ context.Context, _, address string) (net.Conn, error) {
+			asked = append(asked, address)
+			return nil, errors.New("refused by the test")
+		}})
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	require.Error(t, s.Delete(ctx, "a"))
+	require.NotEmpty(t, asked)
+	for _, a := range asked {
+		require.Equal(t, "store.example:9000", a)
+	}
+}
+
+// An upload of unknown size goes out in parts that a service can hold in memory.
+func TestPut_UnknownSizeGoesInSmallParts(t *testing.T) {
+	var mu sync.Mutex
+	sizes := map[string]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		q := r.URL.Query()
+		switch {
+		case r.Method == http.MethodPost && q.Has("uploads"):
+			_, _ = fmt.Fprint(w, "<InitiateMultipartUploadResult><UploadId>u</UploadId></InitiateMultipartUploadResult>")
+		case r.Method == http.MethodPost:
+			_, _ = fmt.Fprint(w, "<CompleteMultipartUploadResult><Bucket>bucket</Bucket><ETag>e</ETag></CompleteMultipartUploadResult>")
+		default:
+			size := r.Header.Get("X-Amz-Decoded-Content-Length")
+			if size == "" {
+				size = fmt.Sprint(r.ContentLength)
+			}
+			mu.Lock()
+			sizes[q.Get("partNumber")] = size
+			mu.Unlock()
+			w.Header().Set("ETag", `"e"`)
+		}
+	}))
+	defer srv.Close()
+	s, err := Open(Config{Endpoint: srv.URL, Region: "r", Bucket: "bucket", AccessKey: "a", SecretKey: "s",
+		Tenant: ids.New("tnt"), Product: "muninn"})
+	require.NoError(t, err)
+	body := io.LimitReader(zeros{}, unknownPart+5)
+	require.NoError(t, s.Put(t.Context(), "a", body, -1))
+	require.Equal(t, map[string]string{"1": fmt.Sprint(unknownPart), "2": "5"}, sizes)
+}
+
+type zeros struct{}
+
+func (zeros) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// The named headers are part of what is signed, so the store refuses an upload that sends others.
+func TestPresignPut_SignsTheHeaders(t *testing.T) {
+	s, tenant := store(t)
+	h := http.Header{"Content-Type": {"image/png"}, "Content-Length": {"5"}, "X-Amz-Checksum-Sha256": {"LPJNul+wow4m6DsqxbninhsWHlwfp0JecwQzYpOLmCQ="}}
+	u, err := s.PresignPut(context.Background(), "a", h, time.Minute)
+	require.NoError(t, err)
+	require.True(t, strings.HasPrefix(u, "http://127.0.0.1:1/bucket/"+tenant+"/muninn/a?"))
+	signed := strings.SplitN(strings.SplitN(u, "X-Amz-SignedHeaders=", 2)[1], "&", 2)[0]
+	for _, name := range []string{"content-type", "content-length", "x-amz-checksum-sha256", "host"} {
+		require.Contains(t, signed, name)
+	}
+	require.NotContains(t, u, "LPJNul", "a value of a header is not in the address")
+	_, err = s.PresignPut(context.Background(), "../x", h, time.Minute)
+	require.Error(t, err)
+	_, err = s.PresignPut(context.Background(), "a", nil, time.Minute)
+	require.Error(t, err, "without headers Presign is the function to use")
+}
+
+func TestPresignPut_OnlyTheNamedHeaders(t *testing.T) {
+	s, _ := store(t)
+	for _, h := range []http.Header{{"X-Amz-Acl": {"public-read"}}, {"Host": {"elsewhere"}}, {"Content-Type": {"a", "b"}}, {"Content-Type": {""}}} {
+		_, err := s.PresignPut(context.Background(), "a", h, time.Minute)
+		require.Error(t, err, h)
+	}
+}

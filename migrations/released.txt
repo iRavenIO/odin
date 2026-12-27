@@ -1,0 +1,4 @@
+06cfe1bce16a01a1d8f7e93e372f7d1e539779ee	migrations/0003_document.sql
+0bfff5ae15acfc6eb88d3c785c3082694952d4ae	migrations/0001_init.sql
+75f26a9d7b52859c8d88f6cf85fe04414e624ac4	migrations/clickhouse/0001_event.sql
+fba80538461bcae2e61b3845490e6abf76b08d09	migrations/0002_webhook_inside.sql

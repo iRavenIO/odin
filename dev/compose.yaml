@@ -1,0 +1,127 @@
+# The outside systems an Odin service needs while it is being developed.
+# For a developer's machine only: every port is bound to 127.0.0.1 and every
+# password here is a fixed development value. Never use this file to deploy.
+#
+#   dev/up.sh          start everything, prepare it, run dev/check.sh
+#   dev/check.sh       test every system from this machine
+#   dev/down.sh        stop; the volumes stay       (dev/down.sh -v deletes the data)
+#
+# The addresses a service or a test uses are in dev/stack.env.
+name: odin-dev
+
+x-rqlite: &rqlite
+  image: rqlite/rqlite:10.9.1
+  entrypoint: ["rqlited"]
+  # In memory, as in production. The size is
+  # several times the data a developer is likely to hold.
+  # Mode 1777 because rqlited does not run as root.
+  tmpfs: ["/rqlite/file:size=512m,mode=1777"]
+
+services:
+  # The small data: three nodes, each of which can become the leader.
+  rqlite1:
+    <<: *rqlite
+    command: ["-node-id", "1", "-http-addr", "0.0.0.0:4001", "-http-adv-addr", "rqlite1:4001",
+              "-raft-addr", "0.0.0.0:4002", "-raft-adv-addr", "rqlite1:4002",
+              "-bootstrap-expect", "3", "-join", "rqlite1:4002,rqlite2:4002,rqlite3:4002",
+              "/rqlite/file/data"]
+    ports: ["127.0.0.1:4001:4001"]
+  rqlite2:
+    <<: *rqlite
+    command: ["-node-id", "2", "-http-addr", "0.0.0.0:4001", "-http-adv-addr", "rqlite2:4001",
+              "-raft-addr", "0.0.0.0:4002", "-raft-adv-addr", "rqlite2:4002",
+              "-bootstrap-expect", "3", "-join", "rqlite1:4002,rqlite2:4002,rqlite3:4002",
+              "/rqlite/file/data"]
+    ports: ["127.0.0.1:4011:4001"]
+  rqlite3:
+    <<: *rqlite
+    command: ["-node-id", "3", "-http-addr", "0.0.0.0:4001", "-http-adv-addr", "rqlite3:4001",
+              "-raft-addr", "0.0.0.0:4002", "-raft-adv-addr", "rqlite3:4002",
+              "-bootstrap-expect", "3", "-join", "rqlite1:4002,rqlite2:4002,rqlite3:4002",
+              "/rqlite/file/data"]
+    ports: ["127.0.0.1:4021:4001"]
+
+  # The key service. A development server: unsealed, in memory, with a fixed
+  # root token. Never a model for an installation.
+  keyservice:
+    image: openbao/openbao:2.7.3
+    command: ["server", "-dev", "-dev-listen-address=0.0.0.0:8200", "-dev-root-token-id=odin-dev-root"]
+    cap_add: ["IPC_LOCK"]
+    ports: ["127.0.0.1:8200:8200"]
+
+  # Turns on the transit engine and makes the named keys.
+  keyservice-init:
+    image: openbao/openbao:2.7.3
+    depends_on: [keyservice]
+    environment:
+      BAO_ADDR: http://keyservice:8200
+      BAO_TOKEN: odin-dev-root
+    volumes: ["./init/keyservice.sh:/init.sh:ro"]
+    entrypoint: ["/bin/sh", "/init.sh"]
+    restart: "no"
+
+  # The cache: sessions, sign-in codes, ceiling counters, rate limits.
+  # One node in cluster mode that holds every slot, so that a script whose keys
+  # are in two slots fails here as it would in production. It announces
+  # 127.0.0.1, because services under development run on this machine.
+  cache:
+    image: valkey/valkey:9-alpine
+    command: ["valkey-server", "--cluster-enabled", "yes", "--cluster-announce-ip", "127.0.0.1",
+              "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:6379:6379"]
+  cache-init:
+    image: valkey/valkey:9-alpine
+    depends_on: [cache]
+    volumes: ["./init/cache.sh:/init.sh:ro"]
+    entrypoint: ["/bin/sh", "/init.sh"]
+    restart: "no"
+
+  # The queue between services. 8222 is its monitoring page.
+  nats:
+    image: nats:2.12-alpine
+    command: ["-js", "-sd", "/data", "-m", "8222"]
+    volumes: ["nats:/data"]
+    ports: ["127.0.0.1:4222:4222", "127.0.0.1:8222:8222"]
+
+  # The object store: each user's files, and the backups of rqlite.
+  rustfs:
+    image: rustfs/rustfs:latest
+    environment:
+      RUSTFS_ACCESS_KEY: odin-dev
+      RUSTFS_SECRET_KEY: odin-dev-secret
+    volumes: ["rustfs:/data"]
+    ports: ["127.0.0.1:9000:9000"]
+
+  # Makes the bucket `odin-dev`.
+  rustfs-init:
+    image: curlimages/curl:latest
+    depends_on: [rustfs]
+    volumes: ["./init/bucket.sh:/init.sh:ro"]
+    entrypoint: ["/bin/sh", "/init.sh"]
+    restart: "no"
+
+  # The trace store: traces, usage records, the record of events.
+  # 8123 is HTTP. The native protocol is on 19000 here, because 9000 is the object store's.
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8
+    environment:
+      CLICKHOUSE_DB: odin
+      CLICKHOUSE_USER: odin-dev
+      CLICKHOUSE_PASSWORD: odin-dev-secret
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+      - ./init/clickhouse.sql:/docker-entrypoint-initdb.d/01-databases.sql:ro
+    ulimits:
+      nofile: { soft: 262144, hard: 262144 }
+    ports: ["127.0.0.1:8123:8123", "127.0.0.1:19000:9000"]
+
+  # Catches every mail a service sends and shows it at http://127.0.0.1:8025.
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+
+volumes:
+  nats:
+  rustfs:
+  clickhouse:

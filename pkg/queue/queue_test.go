@@ -1,0 +1,87 @@
+package queue
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestEnvelope_Shape(t *testing.T) {
+	at := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	m, err := envelope("tnt_1", "odin.heimdall.user.deleted", Actor{"user", "usr_1"}, map[string]any{"user": "usr_2"}, at)
+	require.NoError(t, err)
+	id := m.ID
+	b, err := json.Marshal(m)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"v":1,"id":"`+id+`","at":"2026-12-11T10:00:00.000Z","tenant":"tnt_1","type":"heimdall.user.deleted","actor":{"kind":"user","id":"usr_1"},"data":{"user":"usr_2"}}`, string(b))
+	m, err = envelope("tnt_1", "odin.cmd.mail.send", Actor{}, nil, at)
+	require.NoError(t, err)
+	b, err = json.Marshal(m)
+	require.NoError(t, err)
+	require.NotContains(t, string(b), "actor")
+	for _, bad := range []string{"", "odin.a", "a.b.c.d", "odin.a..b", "odin.a.b.*", "odin.a.b.>", "odin.a.b.c d"} {
+		_, err := envelope("tnt_1", bad, Actor{}, nil, at)
+		require.Error(t, err, bad)
+	}
+}
+
+func TestRetryWait_Schedule(t *testing.T) {
+	for n, want := range map[uint64]time.Duration{1: time.Second, 2: 5 * time.Second, 3: 30 * time.Second, 4: 2 * time.Minute, 5: 10 * time.Minute, 99: 10 * time.Minute} {
+		require.Equal(t, want, retryWait(n))
+	}
+}
+
+func TestGuard_PanicIsAFailure(t *testing.T) {
+	require.Error(t, guard(context.Background(), Message{}, func(context.Context, Message) error { panic("x") }))
+}
+
+func TestGiveUp_AfterADayOfTriesOnly(t *testing.T) {
+	day := 24 * time.Hour
+	require.False(t, giveUp(1, 13*day), "a message that waited long for its first try")
+	require.False(t, giveUp(148, 2*day))
+	require.True(t, giveUp(149, day+3*time.Minute))
+	require.False(t, giveUp(500, 9*time.Hour), "a service that died each time before it answered")
+}
+
+func TestStreamsOf_LeavesOutWhatOnlyAnOffProductReads(t *testing.T) {
+	names := func(products ...string) (out []string) {
+		for _, s := range streamsOf(Streams, products) {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	require.Equal(t, []string{"EVENTS", "MAIL", "TRACE", "WEBHOOK"}, names())
+	require.Equal(t, []string{"EVENTS", "MAIL", "TRACE", "WEBHOOK"}, names("odin", "saga"))
+	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK"}, names("huginn"))
+	require.Len(t, Streams, 4)
+}
+
+// The charts of asgard reserve these numbers of bytes for each installation.
+func TestSized_RoomTheChartsReserve(t *testing.T) {
+	small, err := Sized("small")
+	require.NoError(t, err)
+	require.EqualValues(t, 1695547392, roomOf(small))
+	require.EqualValues(t, 6779043840, RoomNeeded())
+	for i, s := range small {
+		full := Streams[i]
+		require.Positive(t, s.MaxBytes, s.Name)
+		require.Less(t, s.MaxBytes, full.MaxBytes, s.Name)
+		full.MaxBytes = s.MaxBytes
+		require.Equal(t, full, s, "only the bound differs")
+	}
+	for _, size := range []string{"", "full"} {
+		all, err := Sized(size)
+		require.NoError(t, err)
+		require.Equal(t, Streams, all)
+	}
+	_, err = Sized("tiny")
+	require.Error(t, err)
+}
+
+func TestEnsureStreams_UnknownSizeIsRefused(t *testing.T) {
+	t.Setenv(SizeVariable, "tiny")
+	require.ErrorContains(t, (&Conn{}).EnsureStreams(t.Context()), SizeVariable)
+}

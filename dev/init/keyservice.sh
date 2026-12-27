@@ -1,0 +1,26 @@
+#!/bin/sh
+# Development only. Waits for the key service, turns on transit and makes one key per product and purpose, and one policy per product.
+set -e
+n=0
+until bao status >/dev/null 2>&1; do
+  n=$((n + 1))
+  if [ "$n" -gt 60 ]; then echo "key service did not answer"; exit 1; fi
+  sleep 1
+done
+if ! bao secrets list | grep -q '^transit/'; then bao secrets enable transit; fi
+for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-mail-address
+do
+  if ! bao read "transit/keys/$key" >/dev/null 2>&1; then bao write -f "transit/keys/$key" >/dev/null; fi
+done
+
+# One policy per product. A product seals and opens with its own keys; its settings it can only open, because Odin
+# seals them. Every product can seal an address for the mail service, and only Odin can open it.
+rule() { printf 'path "transit/%s/%s" { capabilities = ["update"] }\n' "$1" "$2"; }
+own() { rule encrypt "$1"; rule decrypt "$1"; }
+{ own odin-odin-settings; own odin-mail-address
+  for p in heimdall huginn saga muninn; do rule encrypt "odin-$p-settings"; done; } | bao policy write odin-odin - >/dev/null
+{ own odin-heimdall-secrets; own odin-heimdall-signing; rule decrypt odin-heimdall-settings; rule encrypt odin-mail-address; } | bao policy write odin-heimdall - >/dev/null
+{ own odin-huginn-providers; rule decrypt odin-huginn-settings; rule encrypt odin-mail-address; } | bao policy write odin-huginn - >/dev/null
+{ rule decrypt odin-saga-settings; rule encrypt odin-mail-address; } | bao policy write odin-saga - >/dev/null
+{ own odin-muninn-spaces; rule decrypt odin-muninn-settings; rule encrypt odin-mail-address; } | bao policy write odin-muninn - >/dev/null
+echo "transit keys and policies ready"

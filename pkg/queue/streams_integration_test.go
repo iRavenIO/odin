@@ -1,0 +1,371 @@
+//go:build integration
+
+package queue_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/require"
+
+	"github.com/iRavenIO/odin/pkg/logx"
+	"github.com/iRavenIO/odin/pkg/queue"
+	"github.com/iRavenIO/odin/pkg/testkit"
+)
+
+// own is a test's own streams on the shared server. The installation's streams are never touched.
+type own struct {
+	t   *testing.T
+	env *testkit.Env
+	q   *queue.Conn
+	js  jetstream.JetStream
+
+	name string
+	log  *safeBuffer
+}
+
+type safeBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *safeBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *safeBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func newOwn(t *testing.T) *own {
+	t.Helper()
+	env := testkit.Stack(t)
+	o := &own{t: t, env: env, name: strings.ToLower(env.Tenant[4:]), log: &safeBuffer{}}
+	logx.Setup(o.log, "odin", true)
+	t.Cleanup(func() { logx.Setup(io.Discard, "odin", false) })
+	o.q = o.conn()
+	nc, err := nats.Connect(env.Var("ODIN_QUEUE_URL"))
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+	o.js, err = jetstream.New(nc)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		err := o.js.DeleteKeyValue(context.Background(), "test_"+o.name)
+		if err != nil {
+			require.ErrorIs(t, err, jetstream.ErrBucketNotFound)
+		}
+	})
+	return o
+}
+
+func (o *own) conn() *queue.Conn {
+	q, err := queue.Open(o.env.Var("ODIN_QUEUE_URL"), o.env.Tenant)
+	require.NoError(o.t, err)
+	o.t.Cleanup(q.Close)
+	q.UseLocks("test_" + o.name)
+	return q
+}
+
+// stream describes a stream of commands of the test's own, and removes it at the end.
+func (o *own) stream(part string, most int64) queue.Stream {
+	s := queue.Stream{Name: "T" + part + "_" + o.name, Subjects: []string{"odintest." + o.name + "." + part + ".>"},
+		Kept: time.Hour, MaxBytes: most, Commands: true}
+	o.t.Cleanup(func() {
+		if err := o.js.DeleteStream(context.Background(), s.Name); err != nil {
+			require.ErrorIs(o.t, err, jetstream.ErrStreamNotFound)
+		}
+	})
+	return s
+}
+
+// old makes the stream as the release 0.1.0 made it: it keeps every message for its whole time, with no bound.
+func (o *own) old(s queue.Stream) {
+	_, err := o.js.CreateStream(context.Background(), jetstream.StreamConfig{Name: s.Name, Subjects: s.Subjects,
+		MaxAge: s.Kept, Duplicates: 2 * time.Minute})
+	require.NoError(o.t, err)
+}
+
+func subject(s queue.Stream, last string) string {
+	return strings.TrimSuffix(s.Subjects[0], ">") + last
+}
+
+// publish puts a message on the stream's subject, with no id of the queue's own.
+func (o *own) publish(s queue.Stream, last string, data any) error {
+	m, err := queue.Envelope(o.env.Tenant, "odin.cmd.saga.trace", queue.Actor{}, data, time.Now())
+	require.NoError(o.t, err)
+	b, err := json.Marshal(m)
+	require.NoError(o.t, err)
+	_, err = o.js.Publish(context.Background(), subject(s, last), b)
+	return err
+}
+
+func (o *own) send(s queue.Stream, n int) {
+	for range n {
+		require.NoError(o.t, o.publish(s, "a", nil))
+	}
+}
+
+func (o *own) info(s queue.Stream) *jetstream.StreamInfo {
+	found, err := o.js.Stream(context.Background(), s.Name)
+	require.NoError(o.t, err)
+	return found.CachedInfo()
+}
+
+func (o *own) consumer(s queue.Stream, last string) jetstream.Consumer {
+	c, err := o.js.CreateOrUpdateConsumer(context.Background(), s.Name, jetstream.ConsumerConfig{Durable: "odin-test",
+		FilterSubject: subject(s, last), AckPolicy: jetstream.AckExplicitPolicy})
+	require.NoError(o.t, err)
+	return c
+}
+
+// ack reads n messages and acknowledges them, and returns when the server has taken that.
+func (o *own) ack(c jetstream.Consumer, n int) {
+	batch, err := c.Fetch(n)
+	require.NoError(o.t, err)
+	got := 0
+	for m := range batch.Messages() {
+		require.NoError(o.t, m.DoubleAck(context.Background()))
+		got++
+	}
+	require.Equal(o.t, n, got)
+}
+
+// read runs ConsumeBatch, one message at a time, until the handler has been given n and the stream holds left.
+func (o *own) read(s queue.Stream, n int, left uint64, h func(i int) error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	done, enough := make(chan struct{}), make(chan struct{})
+	given := 0
+	go func() {
+		defer close(done)
+		_ = o.q.ConsumeBatch(ctx, s.Name, "odin-test", []string{subject(s, "a")},
+			queue.BatchOptions{Max: 1, Wait: 100 * time.Millisecond, Delay: 200 * time.Millisecond},
+			func(context.Context, []*queue.Delivery) error {
+				given++
+				if given == n {
+					defer close(enough)
+				}
+				if given > n {
+					return errors.New("more than the test reads")
+				}
+				return h(given)
+			})
+	}()
+	<-enough
+	cancel()
+	<-done
+	require.Eventually(o.t, func() bool { return o.info(s).State.Msgs == left }, 30*time.Second, 20*time.Millisecond,
+		"the stream holds %d", o.info(s).State.Msgs)
+}
+
+func TestCommands_AcknowledgedIsGone_TheOthersStay(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	o.send(s, 3)
+	o.read(s, 2, 2, func(i int) error {
+		if i == 1 {
+			return nil
+		}
+		return errors.New("not handled")
+	})
+}
+
+func TestCommands_ARestartedReaderGetsWhatWasNotAcknowledged(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	o.send(s, 3)
+	o.read(s, 1, 2, func(int) error { return nil })
+	o.read(s, 2, 0, func(int) error { return nil })
+}
+
+func TestFullStream_RefusesWhileAnotherStillTakes(t *testing.T) {
+	o := newOwn(t)
+	full, other := o.stream("full", 8<<10), o.stream("other", 1<<20)
+	require.NoError(t, o.q.Ensure(t.Context(), full, other))
+	var err error
+	sent := 0
+	for ; err == nil && sent < 100; sent++ {
+		err = o.publish(full, "a", strings.Repeat("x", 1000))
+	}
+	require.Error(t, err, "the publisher is told")
+	require.Contains(t, err.Error(), "maximum bytes exceeded")
+	// The old messages stay: it is the new one that is refused.
+	require.EqualValues(t, 1, o.info(full).State.FirstSeq)
+	require.EqualValues(t, sent-1, o.info(full).State.Msgs)
+	require.NoError(t, o.publish(other, "a", strings.Repeat("x", 1000)))
+}
+
+func TestOldStream_IsMadeAnewOnlyWhenNothingWaits(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	o.old(s)
+	o.send(s, 2)
+	kept := func(msgs uint64) {
+		t.Helper()
+		require.NoError(t, o.q.Ensure(t.Context(), s))
+		require.Equal(t, []string{s.Name}, o.q.OldForm())
+		i := o.info(s)
+		require.Equal(t, jetstream.LimitsPolicy, i.Config.Retention)
+		require.Equal(t, msgs, i.State.Msgs, "nothing is lost")
+		require.Equal(t, s.Subjects, i.Config.Subjects)
+		require.EqualValues(t, s.MaxBytes, i.Config.MaxBytes, "what can be changed is")
+		require.Equal(t, jetstream.DiscardNew, i.Config.Discard)
+	}
+	// Nobody reads yet.
+	kept(2)
+	// One is acknowledged and one waits.
+	c := o.consumer(s, "a")
+	o.ack(c, 1)
+	kept(2)
+	require.Contains(t, o.log.String(), "queue.stream_kept_old_form")
+	// One is delivered and not acknowledged.
+	batch, err := c.Fetch(1)
+	require.NoError(t, err)
+	var held jetstream.Msg
+	for m := range batch.Messages() {
+		held = m
+	}
+	require.NotNil(t, held)
+	kept(2)
+	require.NoError(t, held.DoubleAck(t.Context()))
+	// A message on a subject that no consumer reads waits too.
+	require.NoError(t, o.publish(s, "b", nil))
+	kept(3)
+	other, err := o.js.Stream(t.Context(), s.Name)
+	require.NoError(t, err)
+	require.NoError(t, other.Purge(t.Context(), jetstream.WithPurgeSubject(subject(s, "b"))))
+
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	require.Empty(t, o.q.OldForm())
+	i := o.info(s)
+	require.Equal(t, jetstream.WorkQueuePolicy, i.Config.Retention)
+	require.Zero(t, i.State.Msgs)
+	require.Equal(t, s.Subjects, i.Config.Subjects)
+}
+
+func TestOldStream_ARunningReaderGoesOnAfterItIsMadeAnew(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	o.old(s)
+	o.send(s, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	got, done := make(chan struct{}, 10), make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = o.q.ConsumeBatch(ctx, s.Name, "odin-test", []string{subject(s, "a")},
+			queue.BatchOptions{Wait: 100 * time.Millisecond, Delay: 100 * time.Millisecond},
+			func(_ context.Context, b []*queue.Delivery) error {
+				for range b {
+					got <- struct{}{}
+				}
+				return nil
+			})
+	}()
+	defer func() { cancel(); <-done }()
+	<-got
+	other := o.conn()
+	require.Eventually(t, func() bool {
+		return other.Ensure(t.Context(), s) == nil && len(other.OldForm()) == 0
+	}, 30*time.Second, 50*time.Millisecond)
+	require.Equal(t, jetstream.WorkQueuePolicy, o.info(s).Config.Retention)
+	o.send(s, 1)
+	<-got
+	require.Eventually(t, func() bool { return o.info(s).State.Msgs == 0 }, 30*time.Second, 20*time.Millisecond)
+}
+
+func TestExistingStream_IsBroughtToItsSettings_NotBelowWhatItHolds(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	for range 10 {
+		require.NoError(t, o.publish(s, "a", strings.Repeat("x", 1000)))
+	}
+	s.MaxBytes, s.Kept = 2<<20, 2*time.Hour
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	require.EqualValues(t, 2<<20, o.info(s).Config.MaxBytes)
+	require.Equal(t, 2*time.Hour, o.info(s).Config.MaxAge)
+	require.Empty(t, o.q.OldForm())
+	s.MaxBytes = 4 << 10
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	require.EqualValues(t, 10, o.info(s).State.Msgs, "a smaller bound would have removed some")
+	require.Equal(t, []string{s.Name}, o.q.OldForm())
+}
+
+func TestEnsure_TwoServicesAtOnce(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	one, two := o.conn(), o.conn()
+	for round := range 12 {
+		// Every other round the stream is as the release before made it, and drained.
+		if round%2 == 1 {
+			require.NoError(t, o.js.DeleteStream(t.Context(), s.Name))
+			o.old(s)
+			o.send(s, 1)
+			o.ack(o.consumer(s, "a"), 1)
+		}
+		var wg sync.WaitGroup
+		faults := make([]error, 2)
+		for i, q := range []*queue.Conn{one, two} {
+			wg.Go(func() { faults[i] = q.Ensure(t.Context(), s) })
+		}
+		wg.Wait()
+		require.NoError(t, errors.Join(faults...), "round %d", round)
+		fits, err := s.Fits(o.q, t.Context())
+		require.NoError(t, err)
+		require.True(t, fits, "round %d", round)
+	}
+}
+
+func TestWaiting_NoLossSeenInAcknowledging(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	s.Kept = 2 * time.Second
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	o.send(s, 3)
+	c := o.consumer(s, "a")
+	o.ack(c, 1)
+	w, err := o.q.Waiting(t.Context(), s.Name, "odin-test", subject(s, "a"))
+	require.NoError(t, err)
+	require.Zero(t, w.First, "the first moved on because it was acknowledged")
+	require.EqualValues(t, 2, w.OldestSequence)
+	// The other two end with their time, unread.
+	require.Eventually(t, func() bool { return o.info(s).State.Msgs == 0 }, 30*time.Second, 100*time.Millisecond)
+	w, err = o.q.Waiting(t.Context(), s.Name, "odin-test", subject(s, "a"))
+	require.NoError(t, err)
+	require.EqualValues(t, 4, w.First)
+}
+
+func TestCovers(t *testing.T) {
+	for _, c := range []struct {
+		filter, subject string
+		want            bool
+	}{{">", "a.b", true}, {"a.>", "a.b.c", true}, {"a.>", "a", false}, {"a.*", "a.b", true}, {"a.*", "a.b.c", false},
+		{"a.b", "a.b", true}, {"a.b", "a.c", false}, {"a.b.c", "a.b", false}} {
+		require.Equal(t, c.want, queue.Covers(c.filter, c.subject), "%s %s", c.filter, c.subject)
+	}
+}
+
+func TestStreams_AreAsTheSpecificationSays(t *testing.T) {
+	var sum int64
+	for _, s := range queue.Streams {
+		require.Positive(t, s.MaxBytes, s.Name)
+		require.Equal(t, s.Name != "EVENTS", s.Commands, s.Name)
+		sum += s.MaxBytes
+	}
+	// What a queue with 9 GiB of free disk, of which the server takes three quarters, can hold.
+	require.LessOrEqual(t, sum, int64(9<<30)*3/4)
+}

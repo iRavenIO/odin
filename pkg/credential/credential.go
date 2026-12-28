@@ -59,6 +59,7 @@ const maxMethods = 10
 const ActForUser = "act_for_user"
 
 const (
+	ordinary       = "odin" // the audience of the tokens that every product takes
 	internalClient = "odin-internal"
 	maxToken       = 4096
 	keyMemory      = 30 * time.Second
@@ -112,6 +113,9 @@ type Caller struct {
 	// time-based code followed. Empty is not known. For an act that needs a second person a service refuses otp without
 	// mfa, and also a confirmation that is older than IdentitiesChangedAt: one of the two is not enough.
 	AMR []string
+	// Audience is the one audience of the token when Config named another than odin, and empty otherwise. A handler that
+	// must have such a token can make sure with it that it stands behind the right verifier.
+	Audience string
 }
 
 type callerKey struct{}
@@ -150,7 +154,11 @@ func Info(ctx context.Context) httpx.CallerInfo {
 type Config struct {
 	BaseURL string // the installation's base address
 	Tenant  string // the installation's tenant
-	HTTP    *http.Client
+	// Audience is the one audience whose tokens are accepted. Empty is odin, for the tokens that every product takes. With
+	// another one only a token that was made for that audience alone passes, and it has to be of a person in one of the
+	// platform's own applications: no key, no service, no other application and no anonymous call.
+	Audience string
+	HTTP     *http.Client
 }
 
 // Verifier checks credentials.
@@ -178,6 +186,9 @@ type remembered struct {
 // NewVerifier makes a Verifier. It fetches nothing until the first token arrives.
 func NewVerifier(cfg Config, c cache.Client, clk clock.Clock) *Verifier {
 	cfg.BaseURL = strings.TrimRight(cfg.BaseURL, "/")
+	if cfg.Audience == "" {
+		cfg.Audience = ordinary
+	}
 	if cfg.HTTP == nil {
 		cfg.HTTP = &http.Client{Timeout: 2 * time.Second}
 	}
@@ -203,6 +214,9 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 
 func (v *Verifier) check(r *http.Request) (Caller, error) {
 	headers := r.Header.Values("Authorization")
+	if len(headers) == 0 && v.named() {
+		return Caller{}, errs.New("missing_credentials")
+	}
 	if len(headers) == 0 {
 		return Caller{Kind: Anonymous}, nil
 	}
@@ -210,10 +224,24 @@ func (v *Verifier) check(r *http.Request) (Caller, error) {
 	if len(headers) > 1 || !strings.EqualFold(scheme, "Bearer") {
 		return Caller{}, errs.New("invalid_token")
 	}
+	if v.named() && (strings.HasPrefix(value, "odk_") || len(r.Header.Values("odin-user")) > 0) {
+		return Caller{}, errs.New("invalid_token")
+	}
 	if strings.HasPrefix(value, "odk_") {
 		return v.key(r.Context(), value, r.Header.Values("odin-user"))
 	}
 	return v.token(r.Context(), value)
+}
+
+// named tells whether the verifier is for an audience of its own.
+func (v *Verifier) named() bool { return v.cfg.Audience != ordinary }
+
+// meant tells whether a token was made for this verifier. One for a named audience holds that and nothing else.
+func (v *Verifier) meant(audience []string) bool {
+	if v.named() {
+		return len(audience) == 1 && audience[0] == v.cfg.Audience
+	}
+	return slices.Contains(audience, ordinary)
 }
 
 type claims struct {
@@ -324,13 +352,16 @@ func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
 		return Caller{}, refused
 	}
 	now := v.clock.Now()
-	if c.Issuer != v.cfg.BaseURL+"/heimdall" || c.Tenant != v.cfg.Tenant || !slices.Contains(c.Audience, "odin") ||
+	if c.Issuer != v.cfg.BaseURL+"/heimdall" || c.Tenant != v.cfg.Tenant || !v.meant(c.Audience) ||
 		c.ExpiresAt == nil || !now.Before(c.ExpiresAt.Time) ||
 		c.IssuedAt == nil || c.IssuedAt.After(now.Add(time.Minute)) {
 		return Caller{}, refused
 	}
 	// Heimdall never writes both, whatever they say.
 	if c.FirstParty != nil && c.OwnApp != nil {
+		return Caller{}, refused
+	}
+	if v.named() && (c.Client == internalClient || c.FirstParty != true) {
 		return Caller{}, refused
 	}
 	if c.Client == internalClient {
@@ -364,6 +395,9 @@ func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
 		return out, nil
 	}
 	out.Role = c.Role
+	if v.named() {
+		out.Audience = v.cfg.Audience
+	}
 	if out.Role == RoleManager {
 		out.Rights = texts(c.Rights, maxRights)
 	}

@@ -16,6 +16,14 @@ handler := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Req
 }))
 ```
 
+A product that takes a few decisions only with a token that was made for it alone holds a second verifier, for its own audience:
+
+```go
+own := credential.NewVerifier(credential.Config{BaseURL: base, Tenant: tenant, Audience: "bifrost"}, c, clock.System{})
+```
+
+Put it only before routes that must not accept a token which other products receive too. Every other route takes the ordinary verifier. A route has one of the two, never both.
+
 ## Depends on
 
 `pkg/cache`, `pkg/clock`, `pkg/errs`, `pkg/httpx`, `pkg/ids`, `pkg/logx`. Odin, Heimdall, Huginn, Saga, Muninn, `pkg/authz` and `pkg/testkit` use it.
@@ -23,6 +31,8 @@ handler := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Req
 ## Rules
 
 - A request without `Authorization` is anonymous. A wrong credential is refused at once.
+- A verifier takes tokens for one audience. Without `Config.Audience` that is `odin`, and a token may name others beside it. With another audience, the token names exactly that one. None can be made that takes any audience.
+- A verifier with another audience takes only a token of a person in one of the platform's own applications (`first_party: true`). It answers a call without a credential with `401 missing_credentials`. A key, any request with the header `odin-user`, a token of a service and one of another application are `401 invalid_token`. `Caller.Audience` then names the audience. It is empty for the ordinary verifier.
 - A token is ES256, with Heimdall's signing keys from `<base>/heimdall/.well-known/jwks.json`. The keys are read again hourly and are used for up to a day while Heimdall does not answer.
 - A key begins with `odk_`. Only its SHA-256 hash is looked up.
 - Only a token with `first_party: true` acts as the user. Any other is another application's: `Caller.App`, no `Role`, and `Scopes` from the claim `scope` (at most 20, each 1 to 64 of `a-z0-9._`, or the token is refused).

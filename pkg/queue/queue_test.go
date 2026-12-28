@@ -86,3 +86,19 @@ func TestEnsureStreams_UnknownSizeIsRefused(t *testing.T) {
 	t.Setenv(SizeVariable, "tiny")
 	require.ErrorContains(t, (&Conn{}).EnsureStreams(t.Context()), SizeVariable)
 }
+
+func TestListens_NoSubjectIsTakenAway(t *testing.T) {
+	s := Stream{Name: "T", Subjects: []string{"a.x.>", "a.y.>"}}
+	for _, c := range []struct{ have, want []string }{
+		{nil, []string{"a.x.>", "a.y.>"}},
+		{[]string{"a.y.>", "a.x.>"}, []string{"a.y.>", "a.x.>"}},
+		{[]string{"a.x.>", "a.new.>"}, []string{"a.x.>", "a.new.>", "a.y.>"}},
+		{[]string{"a.x.one", "a.y.>"}, []string{"a.y.>", "a.x.>"}},
+		{[]string{"a.>"}, []string{"a.>"}},
+		{[]string{sealedSubject + "T"}, []string{"a.x.>", "a.y.>"}},
+	} {
+		got := s.listens(c.have)
+		require.Equal(t, c.want, got, "%v", c.have)
+		require.Equal(t, got, s.listens(got), "a second run changes nothing")
+	}
+}

@@ -100,6 +100,8 @@ func roomOf(streams []Stream) int64 {
 //
 // The boot setting ODIN_QUEUE_SIZE chooses the bounds of the streams.
 //
+// A subject of a stream that this version does not know stays: a newer product added it.
+//
 // A stream whose way of keeping messages the server cannot change is made anew, but only if no message in it
 // waits for a reader. Otherwise it stays as it is, one log event says so and OldForm names it.
 func (c *Conn) EnsureStreams(ctx context.Context, products ...string) error {
@@ -150,8 +152,23 @@ func (s Stream) config() jetstream.StreamConfig {
 
 // put sets what a server lets a stream change.
 func (s Stream) put(cfg *jetstream.StreamConfig) {
-	cfg.Subjects, cfg.MaxAge, cfg.Duplicates = s.Subjects, s.Kept, min(s.Kept, 2*time.Minute)
+	cfg.Subjects, cfg.MaxAge, cfg.Duplicates = s.listens(cfg.Subjects), s.Kept, min(s.Kept, 2*time.Minute)
 	cfg.MaxBytes, cfg.Discard = s.MaxBytes, jetstream.DiscardNew
+}
+
+// listens gives the subjects of the stream when it has some already: those, and what it lacks of its own. The server
+// takes no two that overlap, so the wider one stands for both.
+func (s Stream) listens(have []string) []string {
+	out := slices.DeleteFunc(slices.Clone(have), func(h string) bool {
+		return strings.HasPrefix(h, sealedSubject) ||
+			slices.ContainsFunc(s.Subjects, func(own string) bool { return own != h && covers(own, h) })
+	})
+	for _, own := range s.Subjects {
+		if !slices.ContainsFunc(out, func(h string) bool { return covers(h, own) }) {
+			out = append(out, own)
+		}
+	}
+	return out
 }
 
 func (s Stream) fits(have jetstream.StreamConfig) bool {
@@ -190,7 +207,7 @@ func (c *Conn) ensureStream(ctx context.Context, s Stream) (bool, error) {
 func (c *Conn) change(ctx context.Context, s Stream) (bool, error) {
 	stream, err := c.js.Stream(ctx, s.Name)
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
-		return false, c.create(ctx, s)
+		return false, c.makeAnew(ctx, s)
 	}
 	if err != nil {
 		return false, unavailable()
@@ -234,7 +251,30 @@ func (c *Conn) change(ctx context.Context, s Stream) (bool, error) {
 	if err := c.js.DeleteStream(ctx, s.Name); err != nil {
 		return false, unavailable()
 	}
-	return false, c.create(ctx, s)
+	s.Subjects = want.Subjects
+	return false, c.makeAnew(ctx, s)
+}
+
+// makeAnew makes the stream that is not there. Another copy that found none makes it without the lock, and then it is
+// brought to these settings, so that a subject the other does not know is not lost.
+func (c *Conn) makeAnew(ctx context.Context, s Stream) error {
+	err := c.create(ctx, s)
+	if !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
+		return err
+	}
+	found, err := c.js.Stream(ctx, s.Name)
+	if err != nil {
+		return unavailable()
+	}
+	want := found.CachedInfo().Config
+	if s.fits(want) {
+		return nil
+	}
+	s.put(&want)
+	if _, err := c.js.UpdateStream(ctx, want); err != nil {
+		return refusal(err, s.Name)
+	}
+	return nil
 }
 
 // drained tells whether no message of the stream waits for a reader: each subject that holds one has a consumer
@@ -275,14 +315,14 @@ func drained(ctx context.Context, stream jetstream.Stream) (bool, error) {
 	return true, nil
 }
 
-// covers tells whether a filter, with its wildcards, takes in a subject.
+// covers tells whether a filter, with its wildcards, takes in a subject, or all that another filter takes in.
 func covers(filter, subject string) bool {
 	f, s := strings.Split(filter, "."), strings.Split(subject, ".")
 	for i, part := range f {
 		if part == ">" {
 			return len(s) > i
 		}
-		if i >= len(s) || part != "*" && part != s[i] {
+		if i >= len(s) || s[i] == ">" || part != "*" && part != s[i] {
 			return false
 		}
 	}

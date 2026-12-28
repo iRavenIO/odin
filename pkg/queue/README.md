@@ -61,7 +61,9 @@ The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the col
 Before an installation takes this version:
 
 - Without `ODIN_PRODUCTS`, `odin migrate` makes every stream, `VOR` too. An account whose `max_file` is the sum of the version before, 6,779,043,840 bytes (small: 1,695,547,392), has no room for it: `migrate` stops with "too little storage for the stream VOR" and does not reach the files of the trace store. Raise `max_file` to the new sum first, or name the products in `ODIN_PRODUCTS`.
-- The `migrate` of a product that was built with an older version of this package takes `odin.vor.>` out of `EVENTS` again, and publishing there then fails. Every product of an installation must have this version before Vör publishes.
+- A product built with release 0.6.2 or an older one sets the subjects of a stream to those it knows. Its `migrate` takes `odin.vor.>` out of `EVENTS` again, and publishing there then fails. Every product of an installation must have a newer version before Vör publishes.
+
+From the release after 0.6.2 on, `EnsureStreams` leaves a subject of a stream that it does not know, because a newer product added it. So a subject that no product uses any more has to be removed by hand. One case loses such a subject: a `migrate` that dies while it makes a stream anew. Publishing there then fails until the `migrate` of the newer product runs again.
 
 `EnsureStreams` also changes a stream that is there. The server cannot turn a stream that keeps its messages into a work queue, so it is made anew, and only if no message in it waits for a reader. A subject with no consumer counts as waiting. Otherwise the stream stays as it is, one log event `queue.stream_kept_old_form` says so, `OldForm` names it, and `odin migrate` prints it. Run `migrate` again later. A bound is not lowered below what a stream holds, because the server would remove the oldest messages.
 

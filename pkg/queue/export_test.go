@@ -19,6 +19,8 @@ func (s Stream) Fits(c *Conn, ctx context.Context) (bool, error) {
 
 func (c *Conn) Ensure(ctx context.Context, streams ...Stream) error { return c.ensure(ctx, streams) }
 
+func (c *Conn) MakeAnew(ctx context.Context, s Stream) error { return c.makeAnew(ctx, s) }
+
 func (c *Conn) UseLocks(bucket string) { c.locks = bucket }
 
 func (d *Delivery) Postponed() time.Duration { return d.later }

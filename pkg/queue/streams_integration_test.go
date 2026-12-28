@@ -305,6 +305,75 @@ func TestExistingStream_IsBroughtToItsSettings_NotBelowWhatItHolds(t *testing.T)
 	require.Equal(t, []string{s.Name}, o.q.OldForm())
 }
 
+// A newer product added a subject. An older one that brings the stream to its settings leaves it there.
+func TestExistingStream_KeepsASubjectItDoesNotKnow(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	added := "odintest." + o.name + ".added.>"
+	newer := s
+	newer.Subjects = append([]string{added}, s.Subjects...)
+	require.NoError(t, o.q.Ensure(t.Context(), newer))
+	takes := func(msgs uint64) {
+		t.Helper()
+		fits, err := s.Fits(o.q, t.Context())
+		require.NoError(t, err)
+		require.True(t, fits, "a second run changes nothing")
+		require.ElementsMatch(t, newer.Subjects, o.info(s).Config.Subjects)
+		require.NoError(t, o.publish(newer, "a", nil))
+		require.NoError(t, o.publish(s, "a", nil))
+		require.Equal(t, msgs, o.info(s).State.Msgs)
+	}
+	s.Kept = 2 * time.Hour
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	require.Equal(t, 2*time.Hour, o.info(s).Config.MaxAge)
+	takes(2)
+	// One that lacks a subject of its own gets it and keeps the other.
+	short := o.info(s).Config
+	short.Subjects = []string{added}
+	_, err := o.js.UpdateStream(t.Context(), short)
+	require.NoError(t, err)
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	takes(4)
+}
+
+func TestOldStream_MadeAnew_KeepsASubjectItDoesNotKnow(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	newer := s
+	newer.Subjects = append([]string{"odintest." + o.name + ".added.>"}, s.Subjects...)
+	o.old(newer)
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	require.Empty(t, o.q.OldForm())
+	require.Equal(t, jetstream.WorkQueuePolicy, o.info(s).Config.Retention)
+	require.ElementsMatch(t, newer.Subjects, o.info(s).Config.Subjects)
+}
+
+// Between the removal and the making, another copy that knows fewer subjects may have made the stream.
+func TestMakeAnew_AnotherCopyWasFirst(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	newer := s
+	newer.Subjects = append([]string{"odintest." + o.name + ".added.>"}, s.Subjects...)
+	require.NoError(t, o.q.MakeAnew(t.Context(), newer))
+	require.ElementsMatch(t, newer.Subjects, o.info(s).Config.Subjects)
+	require.NoError(t, o.publish(newer, "a", nil))
+	require.NoError(t, o.q.MakeAnew(t.Context(), newer))
+	require.EqualValues(t, 1, o.info(s).State.Msgs)
+}
+
+// A program that died while it made the stream anew left it listening where nobody publishes.
+func TestSealedStream_GetsItsOwnSubjectsBack(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	sealed := s
+	sealed.Subjects = []string{"odinsealed." + s.Name}
+	o.old(sealed)
+	require.NoError(t, o.q.Ensure(t.Context(), s))
+	require.Equal(t, s.Subjects, o.info(s).Config.Subjects)
+	require.Equal(t, jetstream.WorkQueuePolicy, o.info(s).Config.Retention)
+}
+
 func TestEnsure_TwoServicesAtOnce(t *testing.T) {
 	o := newOwn(t)
 	s := o.stream("a", 1<<20)
@@ -354,7 +423,8 @@ func TestCovers(t *testing.T) {
 		filter, subject string
 		want            bool
 	}{{">", "a.b", true}, {"a.>", "a.b.c", true}, {"a.>", "a", false}, {"a.*", "a.b", true}, {"a.*", "a.b.c", false},
-		{"a.b", "a.b", true}, {"a.b", "a.c", false}, {"a.b.c", "a.b", false}} {
+		{"a.b", "a.b", true}, {"a.b", "a.c", false}, {"a.b.c", "a.b", false},
+		{"a.>", "a.b.>", true}, {"a.>", "a.*", true}, {"a.*", "a.>", false}, {"a.b", "a.*", false}, {"a.>", "a.>", true}} {
 		require.Equal(t, c.want, queue.Covers(c.filter, c.subject), "%s %s", c.filter, c.subject)
 	}
 }

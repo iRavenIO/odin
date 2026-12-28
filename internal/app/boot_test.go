@@ -40,6 +40,7 @@ func TestBoot_NameAndProducts(t *testing.T) {
 	b, err = readBoot()
 	require.NoError(t, err)
 	require.Equal(t, []string{"heimdall", "odin", "vor"}, b.products)
+	require.Equal(t, []string{"north_odin", "north_vor"}, (&app{boot: b}).traceDatabases())
 	require.Equal(t, b.products, b.named)
 	for _, bad := range []string{"", "odin,", "loki", "Saga"} {
 		t.Setenv("ODIN_PRODUCTS", bad)

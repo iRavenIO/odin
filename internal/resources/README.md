@@ -7,7 +7,7 @@ Tests the outside systems of an installation. The installer and the console use 
 | `resources.go` | `Tester`, the causes of a failure, the time limit and the guarded dialer |
 | `boot.go` | Tests of rqlite, the cache and the queue; `Redact` for addresses |
 | `objectstore.go` | Put, get, conditional put and delete of one object |
-| `tracestore.go` | In the ClickHouse databases `odin`, `huginn` and `saga`: makes an absent one, creates a table, writes, reads and drops it |
+| `tracestore.go` | In the ClickHouse databases `odin`, `huginn`, `saga` and `vor`, of the products that are on: makes an absent one, creates a table, writes, reads and drops it |
 | `mail.go` | Sends one message |
 | `keyservice.go` | Seals and opens a random value |
 

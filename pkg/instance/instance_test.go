@@ -22,7 +22,8 @@ func TestParse(t *testing.T) {
 
 func TestParse_RefusesTheNamesOfTheStores(t *testing.T) {
 	for _, name := range []string{"default", "system", "information_schema", "INFORMATION_SCHEMA", "admin", "root", "sys",
-		"$SYS", "$G", "rustfsadmin", "minioadmin", "all", "any", "none"} {
+		"$SYS", "$G", "rustfsadmin", "minioadmin", "all", "any", "none",
+		"odin", "heimdall", "huginn", "saga", "muninn", "vor"} {
 		n, err := Parse(name)
 		require.ErrorContains(t, err, "ODIN_NAME must not be", name)
 		require.Error(t, n.Check())

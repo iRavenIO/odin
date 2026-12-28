@@ -203,7 +203,7 @@ type Conn interface {
 }
 
 // traceProducts are the products that have a database in the trace store.
-var traceProducts = []string{"odin", "huginn", "saga"}
+var traceProducts = []string{"odin", "huginn", "saga", "vor"}
 
 var (
 	comment = regexp.MustCompile(`--[^\n]*`)
@@ -215,7 +215,7 @@ var (
 func unnamed(all []file, name instance.Name) error {
 	for _, f := range all {
 		if !name.IsDev() && fixed.MatchString(comment.ReplaceAllString(f.text, "")) {
-			return fmt.Errorf("migrate: %04d_%s names a fixed database; write {odin}, {huginn} or {saga}", f.number, f.name)
+			return fmt.Errorf("migrate: %04d_%s names a fixed database; write {odin}, {huginn}, {saga} or {vor}", f.number, f.name)
 		}
 	}
 	return nil
@@ -239,7 +239,7 @@ func named(all []file, name instance.Name) []file {
 }
 
 // ClickHouse applies the product's ClickHouse files in the installation's database for it. In a file {odin},
-// {huginn} and {saga} stand for the names of the databases. There is no transaction around a file, so every
+// {huginn}, {saga} and {vor} stand for the names of the databases. There is no transaction around a file, so every
 // statement is written to be safe when it is sent twice.
 func ClickHouse(ctx context.Context, conn Conn, name instance.Name, product string, files fs.FS) (applied []int, err error) {
 	return clickHouse(ctx, conn, name, product, files, func() error { return nil })

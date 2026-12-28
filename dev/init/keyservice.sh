@@ -8,7 +8,7 @@ until bao status >/dev/null 2>&1; do
   sleep 1
 done
 if ! bao secrets list | grep -q '^transit/'; then bao secrets enable transit; fi
-for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-brokkr-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-forseti-signing odin-brokkr-signing odin-brokkr-bundles odin-signed-test odin-mail-address
+for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-brokkr-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-vor-persons odin-forseti-signing odin-brokkr-signing odin-brokkr-bundles odin-signed-test odin-mail-address
 do
   if ! bao read "transit/keys/$key" >/dev/null 2>&1; then bao write -f "transit/keys/$key" >/dev/null; fi
 done
@@ -23,7 +23,7 @@ own() { rule encrypt "$1"; rule decrypt "$1"; }
 { own odin-huginn-providers; rule decrypt odin-huginn-settings; rule encrypt odin-mail-address; } | bao policy write odin-huginn - >/dev/null
 { rule decrypt odin-saga-settings; rule encrypt odin-mail-address; } | bao policy write odin-saga - >/dev/null
 { own odin-muninn-spaces; rule decrypt odin-muninn-settings; rule encrypt odin-mail-address; } | bao policy write odin-muninn - >/dev/null
-{ own odin-vor-streams; own odin-vor-receipt; rule decrypt odin-vor-settings; rule encrypt odin-mail-address; } | bao policy write odin-vor - >/dev/null
+{ own odin-vor-streams; own odin-vor-receipt; own odin-vor-persons; rule decrypt odin-vor-settings; rule encrypt odin-mail-address; } | bao policy write odin-vor - >/dev/null
 # Forseti has a policy for each of its two services, because only one of them may open the signing key.
 { own odin-forseti-signing; rule decrypt odin-forseti-settings; } | bao policy write odin-forseti-effective - >/dev/null
 rule decrypt odin-forseti-settings | bao policy write odin-forseti-documents - >/dev/null

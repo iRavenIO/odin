@@ -27,6 +27,9 @@ const (
 	// idemStore is the time that each store gets for a renewal and at the end, so that one that hangs takes nothing from
 	// the other.
 	idemStore = 5 * time.Second
+	// idemMark is how long the cache says of a finished request that its answer is with Keys. It is only for a copy of a
+	// release that asks nobody but the cache, and long enough for the time in which such a copy runs beside a new one.
+	idemMark = time.Hour
 )
 
 // ticks gives the times at which a running request renews its claim.
@@ -89,6 +92,9 @@ type idemEntry struct {
 	State    string `json:"state"`
 	BodyHash string `json:"body_hash"`
 	Run      string `json:"run,omitempty"`
+	// Stored says that the request is over and Keys knows of its answer, or of what it made. The state stays running: a copy of a release before
+	// knows nothing of Stored, and must neither run the request again nor look for an answer here.
+	Stored bool `json:"stored,omitempty"`
 	Answer
 }
 
@@ -183,8 +189,11 @@ func (l Limits) idempotent(w http.ResponseWriter, r *http.Request, next http.Han
 	if err != nil {
 		return err
 	}
+	var stored string
 	if !first {
-		return l.replay(w, r, run.place, sum)
+		if stored, err = l.replay(w, r, run.place, sum); err != nil || stored == "" {
+			return err
+		}
 	}
 	if l.Keys != nil {
 		k := RequestKey{Place: hash([]byte(who + "\n" + key)), Request: sum}
@@ -200,6 +209,15 @@ func (l Limits) idempotent(w http.ResponseWriter, r *http.Request, next http.Han
 			return kept.write(w)
 		}
 		run.claim = claim
+		if stored != "" {
+			// The answer was forgotten or never kept. The cache has to say again that the key is held, and to begin the hour of
+			// the entry anew when this run ends.
+			held, err := run.hold(r.Context(), stored)
+			if err != nil || !held {
+				run.settle(r.Context(), nil)
+				return or(err, InProgress())
+			}
+		}
 		r = r.WithContext(claim.Context(r.Context()))
 	}
 
@@ -250,6 +268,21 @@ type idemRun struct {
 	// running is the entry as it stands in the cache while the key is this run's.
 	running string
 	claim   Claim
+}
+
+func or(err, other error) error {
+	if err != nil {
+		return err
+	}
+	return other
+}
+
+// hold puts the entry of this run into the place of the entry stored, which can be over by now.
+func (n *idemRun) hold(ctx context.Context, stored string) (bool, error) {
+	if held, err := cache.SetIf(ctx, n.Cache, n.place, stored, n.running, idemClaim); err != nil || held {
+		return held, err
+	}
+	return n.Cache.SetNX(ctx, n.place, n.running, idemClaim)
 }
 
 // within gives one call of a store its time.
@@ -318,44 +351,59 @@ func (n *idemRun) settle(ctx context.Context, a *Answer) {
 }
 
 // settleCache touches the entry of no other run. Where there is none, it writes the answer only if the key is held:
-// otherwise another run may have ended with an answer that the cache lost.
+// otherwise another run may have ended with an answer that the cache lost. With Keys the answer itself is only there, so
+// that Keys can forget it.
 func (n *idemRun) settleCache(ctx context.Context, a *Answer, held bool) error {
-	if a == nil {
+	made := n.claim != nil && n.claim.Made() != ""
+	if a == nil && !made {
 		_, err := cache.DelIf(ctx, n.Cache, n.place, n.running)
 		return err
 	}
-	n.entry.State, n.entry.Answer = "done", *a
+	// A thing without an answer: the run broke off, or the answer was forgotten. A copy that knows only the cache must not
+	// make the thing again.
+	held = held && a != nil
+	life := idemLife
+	if n.claim != nil {
+		n.entry.Stored, life = true, idemMark
+	} else {
+		n.entry.State, n.entry.Answer = "done", *a
+	}
 	done, err := json.Marshal(n.entry)
 	if err != nil {
 		return err
 	}
-	kept, err := cache.SetIf(ctx, n.Cache, n.place, n.running, string(done), idemLife)
+	kept, err := cache.SetIf(ctx, n.Cache, n.place, n.running, string(done), life)
 	if err != nil || kept || !held {
 		return err
 	}
-	_, err = n.Cache.SetNX(ctx, n.place, string(done), idemLife)
+	_, err = n.Cache.SetNX(ctx, n.place, string(done), life)
 	return err
 }
 
-func (l Limits) replay(w http.ResponseWriter, r *http.Request, place, sum string) error {
+// replay answers a repeat by the entry in the cache. When that says that Keys has the answer, it writes nothing and gives
+// the entry.
+func (l Limits) replay(w http.ResponseWriter, r *http.Request, place, sum string) (stored string, err error) {
 	raw, ok, err := l.Cache.Get(r.Context(), place)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if !ok { // the first request failed between our two looks
-		return InProgress()
+		return "", InProgress()
 	}
 	var e idemEntry
 	if err := json.Unmarshal([]byte(raw), &e); err != nil {
-		return err
+		return "", err
+	}
+	if e.Stored && l.Keys != nil {
+		return raw, nil
 	}
 	if e.BodyHash != sum {
-		return errs.New("idempotency_conflict")
+		return "", errs.New("idempotency_conflict")
 	}
 	if e.State != "done" {
-		return InProgress()
+		return "", InProgress()
 	}
-	return e.write(w)
+	return "", e.write(w)
 }
 
 func hash(parts ...[]byte) string {

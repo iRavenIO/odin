@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,8 +40,12 @@ type place struct {
 	held [][]any
 	// before and after run in the handler around its write, once each.
 	before, after func()
-	runs          int
-	h             http.Handler
+	// found runs in a handler that has Found, once.
+	found func()
+	// id is of the next thing, when it is not empty.
+	id   string
+	runs int
+	h    http.Handler
 }
 
 func newPlace(t *testing.T, opts ...httpx.Option) *place {
@@ -80,7 +85,9 @@ func (p *place) make(w http.ResponseWriter, r *http.Request) error {
 	id, found := once.Found(ctx)
 	if !found {
 		take(&p.before)
-		id = ids.New("thg")
+		if id = p.id; id == "" {
+			id = ids.New("thg")
+		}
 		_, err := p.db.Exec(ctx, append([]rq.Stmt{{SQL: "INSERT INTO demo_thing (id) VALUES (?) ON CONFLICT(id) DO NOTHING", Args: []any{id}}},
 			once.Made(ctx, id)...)...)
 		if once.TakenOver(err) {
@@ -90,6 +97,11 @@ func (p *place) make(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		take(&p.after)
+	} else {
+		take(&p.found)
+		if !slices.Contains(p.things(), id) {
+			return errs.New("not_found")
+		}
 	}
 	return httpx.JSON(w, http.StatusCreated, map[string]string{"id": id, "secret": "s3cret"})
 }
@@ -201,7 +213,7 @@ func (p *place) things() (ids []string) {
 func (p *place) rows() int {
 	p.t.Helper()
 	var n int
-	require.NoError(p.t, p.raw.QueryRow("SELECT COUNT(*) FROM demo_request_key").Scan(&n))
+	require.NoError(p.t, p.raw.QueryRow("SELECT COUNT(*) FROM demo_request_key WHERE place NOT LIKE 'gone:%'").Scan(&n))
 	return n
 }
 

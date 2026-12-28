@@ -15,6 +15,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/ids"
 )
 
@@ -173,5 +174,42 @@ func TestVersions_WhatTheStoreAnswers(t *testing.T) {
 			require.Equal(t, c.refused, code)
 			require.Equal(t, c.status, status)
 		})
+	}
+}
+
+func TestList_AnErrorWithStatus200(t *testing.T) {
+	const page = `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>n</NextContinuationToken>` +
+		`<Contents><Key>tnt_x/p/a</Key><Size>1</Size></Contents></ListBucketResult>`
+	const refused = `<?xml version="1.0"?>` + "\n" + `<Error><Code>AccessDenied</Code><Message>no</Message></Error>`
+	for name, c := range map[string]struct {
+		pages []string
+		code  string
+		fails bool
+	}{
+		"an error":                {[]string{refused}, "AccessDenied", true},
+		"an error without a code": {[]string{`<Error/>`}, "", true},
+		"an error cut short":      {[]string{`<Error><Code>Acc`}, "", true},
+		"on the second page":      {[]string{page, refused}, "AccessDenied", true},
+		"nothing there":           {[]string{`<?xml version="1.0"?><ListBucketResult></ListBucketResult>`}, "", false},
+	} {
+		asked := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = io.WriteString(w, c.pages[asked])
+			asked++
+		}))
+		s, err := Open(Config{Endpoint: srv.URL, Region: "r", Bucket: "bucket", AccessKey: "a", SecretKey: "s", Tenant: ids.New("tnt"), Product: "p"})
+		require.NoError(t, err)
+		out, err := s.List(t.Context(), "", "")
+		srv.Close()
+		require.Empty(t, out, name)
+		require.Equal(t, len(c.pages), asked, name)
+		if !c.fails {
+			require.NoError(t, err, name)
+			continue
+		}
+		require.True(t, errs.Is(err, "store_unavailable"), "%s: %v", name, err)
+		code, status := Refusal(err)
+		require.Equal(t, c.code, code, name)
+		require.Equal(t, http.StatusOK, status, name)
 	}
 }

@@ -60,6 +60,7 @@ func verify(secret string, h http.Header, body []byte, now time.Time) bool {
 - One person gets at most 10 alert mails an hour. An alert under `odin.mail.` is mailed once for each time it is opened.
 - Who is mailed comes from Heimdall's member events. Members older than what the queue still holds are not known, and a suspended member is still mailed.
 - A private address is called only while `odin.net.allow_private` is on and the webhook has `may_reach_inside`: its address was written by somebody with `odin.settings.write`. Without that right a test and the list of deliveries tell of such a webhook only the status.
+- A person who makes, changes, switches on or removes a webhook, or gives it a new secret, needs a proof of who they are from the last 10 minutes. Switching one off needs none. A key of the installation with `odin.webhooks.write` needs none, and the event names the key.
 - A caller without `odin.webhooks.write` sees only the scheme and host of an endpoint.
 
 ## Depends on

@@ -109,6 +109,9 @@ type Caller struct {
 	// which is not the same as long ago. A service that needs a recent sign-in refuses both and can say which it was. It
 	// never takes the time of the token instead: that is the last renewal.
 	SignedInAt time.Time
+	// SaysSignedInAt is false for a token of a Heimdall that is too old to say it. A newer one writes null when it does
+	// not know.
+	SaysSignedInAt bool
 	// AMR is how the person signed in: pwd, otp for a mailed code, passkey, sso for a provider, and mfa beside it when a
 	// time-based code followed. Empty is not known. For an act that needs a second person a service refuses otp without
 	// mfa, and also a confirmation that is older than IdentitiesChangedAt: one of the two is not enough.
@@ -116,6 +119,14 @@ type Caller struct {
 	// Audience is the one audience of the token when Config named another than odin, and empty otherwise. A handler that
 	// must have such a token can make sure with it that it stands behind the right verifier.
 	Audience string
+}
+
+// recent is how old a proof may be for a write that matters.
+const recent = 10 * time.Minute
+
+// Recent tells whether the person proved less than 10 minutes ago who they are.
+func (c Caller) Recent(now time.Time) bool {
+	return !c.SignedInAt.IsZero() && now.Sub(c.SignedInAt) < recent
 }
 
 type callerKey struct{}
@@ -402,7 +413,8 @@ func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
 		out.Rights = texts(c.Rights, maxRights)
 	}
 	out.IdentitiesChangedAt, out.SignedInAt, out.AMR = changedAt(c.Changed), signedInAt(c.AuthTime, now), methods(c.AMR)
-	if out.SignedInAt.IsZero() && len(c.AuthTime) > 0 && string(c.AuthTime) != "null" {
+	out.SaysSignedInAt = len(c.AuthTime) > 0
+	if out.SignedInAt.IsZero() && out.SaysSignedInAt && string(c.AuthTime) != "null" {
 		v.authTime.Do(func() { logx.Event(ctx, "token.auth_time_not_read", logx.ErrorKind("heimdall")) })
 	}
 	return out, nil

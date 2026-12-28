@@ -13,6 +13,7 @@ import (
 
 	"github.com/iRavenIO/odin/internal/domain"
 	"github.com/iRavenIO/odin/internal/outbox"
+	"github.com/iRavenIO/odin/internal/proof"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/authz"
@@ -315,6 +316,9 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) error {
 		// passed by, and a stored password could be led to another host by changing the host alone.
 		return errs.New("forbidden")
 	}
+	if err := s.proven(r, def.Name); err != nil {
+		return err
+	}
 	var body struct {
 		Value     json.RawMessage `json:"value"`
 		IfVersion *int64          `json:"if_version"`
@@ -342,7 +346,7 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	events, err := s.store(r.Context(), def, old, value.Bytes(), who(r.Context()), *body.IfVersion)
+	events, err := s.store(r.Context(), def, old, value.Bytes(), proof.Actor(credential.From(r.Context())), *body.IfVersion)
 	if err != nil {
 		return err
 	}
@@ -361,6 +365,9 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request) error {
 		// a test.
 		return errs.New("forbidden")
 	}
+	if err := s.proven(r, def.Name); err != nil {
+		return err
+	}
 	ifVersion, err := strconv.ParseInt(r.URL.Query().Get("if_version"), 10, 64)
 	if err != nil || ifVersion < 0 {
 		return httpx.Invalid("if_version")
@@ -370,7 +377,7 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// No row is left, so the setting is at version 0.
-	event, err := s.changed(def, who(r.Context()), Change{Name: def.Name, Old: old, New: def.Default})
+	event, err := s.changed(def, proof.Actor(credential.From(r.Context())), Change{Name: def.Name, Old: old, New: def.Default})
 	if err != nil {
 		return err
 	}

@@ -376,7 +376,7 @@ paths:
               schema: {"$ref": "#/components/schemas/Error"}
     put:
       operationId: "putSetting"
-      summary: "Writes a setting over the version if_version names, 0 for one never written. Needs odin.settings.write and the write_role of the setting. A field of a resource (odin.resource.*) is refused: PUT /odin/v1/resources/{name} writes it."
+      summary: "Writes a setting over the version if_version names, 0 for one never written. Needs odin.settings.write and the write_role of the setting. A field of a resource (odin.resource.*) is refused: PUT /odin/v1/resources/{name} writes it. Unless the setting changes only looks or words, this needs a proof of the person less than 10 minutes old: else forbidden with the reason sign_in_again, the route of Heimdall that takes a proof in proof_at and help in words, or with the reason heimdall_too_old when the token cannot say it."
       parameters:
         - {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}
       requestBody:
@@ -432,7 +432,7 @@ paths:
               schema: {"$ref": "#/components/schemas/Error"}
     delete:
       operationId: "deleteSetting"
-      summary: "Takes a setting back to its default. Needs odin.settings.write and the write_role of the setting. Of a resource (odin.resource.*) only the field that switches it off is taken back, endpoint of a store and host of mail; every other field answers 403 forbidden."
+      summary: "Takes a setting back to its default. Needs odin.settings.write and the write_role of the setting. Of a resource (odin.resource.*) only the field that switches it off is taken back, endpoint of a store and host of mail; every other field answers 403 forbidden. A recent proof is asked for as by PUT."
       parameters:
         - {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}
         - {"name": "if_version", "in": "query", "required": true, "schema": {"type": "integer"}}
@@ -582,7 +582,7 @@ paths:
   /odin/v1/resources/{name}:
     put:
       operationId: "putResource"
-      summary: "Test, and save only when the test passed. Every field that is not locked; a secret left out stays as it is. Needs odin.resources.write."
+      summary: "Test, and save only when the test passed. Every field that is not locked; a secret left out stays as it is. Needs odin.resources.write. Needs a recent proof, as PUT of a setting does."
       parameters:
         - {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}
       requestBody:
@@ -1026,7 +1026,7 @@ paths:
               schema: {"$ref": "#/components/schemas/Error"}
     post:
       operationId: "createWebhook"
-      summary: "Makes an endpoint. The secret is in this answer only. Needs odin.webhooks.write."
+      summary: "Makes an endpoint. The secret is in this answer only. Needs odin.webhooks.write and a recent proof, as PUT of a setting does."
       requestBody:
         required: true
         content:
@@ -1073,7 +1073,7 @@ paths:
       operationId: "changeWebhook"
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
-      summary: "Changes the address, the types or the switch over the version that was read. Switching on clears failing_since. Needs odin.webhooks.write."
+      summary: "Changes the address, the types or the switch over the version that was read. Switching on clears failing_since. Needs odin.webhooks.write, and a recent proof unless it only switches off or changes nothing."
       requestBody:
         required: true
         content:
@@ -1124,7 +1124,7 @@ paths:
       operationId: "deleteWebhook"
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
-      summary: "Removes an endpoint. Needs odin.webhooks.write."
+      summary: "Removes an endpoint and the list of its deliveries. Needs odin.webhooks.write and a recent proof."
       responses:
         "204":
           description: "Removed"
@@ -1158,7 +1158,7 @@ paths:
       operationId: "newWebhookSecret"
       parameters:
         - {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
-      summary: "Replaces the secret. The old one stops at once. Needs odin.webhooks.write."
+      summary: "Replaces the secret. The old one stops at once. Needs odin.webhooks.write and a recent proof."
       responses:
         "200":
           description: "The new secret, shown once"

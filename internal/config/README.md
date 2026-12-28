@@ -7,6 +7,7 @@ The service `config`: Odin's settings, the resources (outside systems), and the 
 - `routes.go`: the routes and the permission of each.
 - `settings.go`: the `Service`, and the declarations that products send.
 - `handlers.go`: reading and writing settings over HTTP, and the event of a write.
+- `proof.go`: which settings ask for a recent proof of who the person is; `internal/proof` asks for it.
 - `resources.go`: the resources: reading, testing and saving them.
 - `documents.go`: the documents that the deployment names: bytes for everybody who is signed in.
 - `install.go`: the steps of the installer, the setup code and the first owner.
@@ -24,11 +25,12 @@ go test -run OpenAPI ./internal/config
 
 ## Depends on
 
-`internal/domain`, `internal/store`, `internal/publish`, `internal/resources` and `pkg/`. `internal/app` uses this package.
+`internal/domain`, `internal/store`, `internal/publish`, `internal/proof`, `internal/resources` and `pkg/`. `internal/app` uses this package.
 
 ## Rules
 
 - Only the owner learns why the test of a resource failed. Anybody else gets the cause `failed`, also in `last_test`, after `resources.Tester.Bound`.
+- A write of a setting or a resource needs a proof of the person from the last 10 minutes, unless it changes only looks or words. A new setting of Odin needs an entry in `proof.go`; one that is not there asks.
 - A secret is never answered and never put into an event.
 - An event is written into the database with its change and then sent. While the queue is away it waits there, and the write succeeds. The event of the installation's state is sent directly: whoever brought the state about does it again.
 - When the old or the new value of a setting holds an email address, `odin.odin.setting.changed` leaves both out and says `left_out: true` (`leftout.go`). It does the same when both together are larger than 128 KB. A message never holds an email address. The record of events then shows who changed the setting and when, not the value.

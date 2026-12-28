@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -42,6 +43,7 @@ func TestToken_OwnApp(t *testing.T) {
 				Groups: []string{"grp_1"}}
 			if first == "true" {
 				want.Role, want.AMR = "owner", []string{"pwd"}
+				want.SignedInAt, want.SaysSignedInAt = time.Unix(w.clock.Now().Unix(), 0), true
 			} else {
 				want.App, want.OwnApp, want.Scopes = true, own == "true", []string{"openid", "muninn.user"}
 			}

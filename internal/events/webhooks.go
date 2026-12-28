@@ -11,6 +11,7 @@ import (
 
 	"github.com/iRavenIO/odin/internal/domain"
 	"github.com/iRavenIO/odin/internal/outbox"
+	"github.com/iRavenIO/odin/internal/proof"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/credential"
@@ -158,12 +159,7 @@ func (h *Hooks) secret(ctx context.Context, id string) (plain, sealed string, er
 
 // changed is the event of an endpoint that changed.
 func (h *Hooks) changed(ctx context.Context, id string) (queue.Message, error) {
-	c := credential.From(ctx)
-	actor := queue.Actor{}
-	if c.Kind == credential.User {
-		actor = queue.Actor{Kind: c.Kind, ID: c.User}
-	}
-	return h.Store.Event(changedEvent, actor, map[string]string{"webhook": id})
+	return h.Store.Event(changedEvent, proof.Actor(credential.From(ctx)), map[string]string{"webhook": id})
 }
 
 // tell sends the events that were written with a change. They wait in the database while the queue is away.
@@ -173,7 +169,13 @@ func (h *Hooks) tell(ctx context.Context, id string) {
 	}
 }
 
+// proven asks for a recent proof. A webhook sends what happens here to an address outside.
+func (h *Hooks) proven(ctx context.Context) error { return proof.Ask(ctx, h.Clock) }
+
 func (h *Hooks) create(w http.ResponseWriter, r *http.Request) error {
+	if err := h.proven(r.Context()); err != nil {
+		return err
+	}
 	var in struct {
 		URL   string   `json:"url"`
 		Types []string `json:"types"`
@@ -199,7 +201,7 @@ func (h *Hooks) create(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	row, err := h.Store.AddWebhook(r.Context(), store.Webhook{ID: id, URL: in.URL, SecretSealed: sealed, Types: asked,
-		CreatedBy: credential.From(r.Context()).User, MayReachInside: inside}, domain.MaxWebhooks, event)
+		CreatedBy: proof.Actor(credential.From(r.Context())).ID, MayReachInside: inside}, domain.MaxWebhooks, event)
 	if err != nil {
 		return err
 	}
@@ -227,9 +229,21 @@ func (h *Hooks) change(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	by := credential.From(r.Context()).User
+	// The proof is judged by this row, so nothing may be written over a newer one. An older version is a request that was
+	// sent again, which the store answers.
+	if in.Version > row.Version {
+		return errs.New("version_conflict", map[string]any{"version": row.Version})
+	}
+	by, was := proof.Actor(credential.From(r.Context())).ID, row
 	if in.Types != nil {
 		if row.Types, err = types(in.Types); err != nil {
+			return err
+		}
+	}
+	// Switching it off asks for no proof, and neither does sending what is there already.
+	if in.URL != nil && (*in.URL != was.URL || mayInside(r.Context()) && !was.MayReachInside) || !slices.Equal(row.Types, was.Types) ||
+		in.Enabled != nil && *in.Enabled && (!was.Enabled || was.FailingSince != 0) {
+		if err := h.proven(r.Context()); err != nil {
 			return err
 		}
 	}
@@ -269,7 +283,11 @@ func (h *Hooks) change(w http.ResponseWriter, r *http.Request) error {
 	return httpx.JSON(w, http.StatusOK, shown(row))
 }
 
+// delete asks for a proof: the address and the list of its deliveries go too, and no other place says where the events went.
 func (h *Hooks) delete(w http.ResponseWriter, r *http.Request) error {
+	if err := h.proven(r.Context()); err != nil {
+		return err
+	}
 	id := r.PathValue("id")
 	event, err := h.changed(r.Context(), id)
 	if err != nil {
@@ -289,6 +307,9 @@ func (h *Hooks) delete(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *Hooks) newSecret(w http.ResponseWriter, r *http.Request) error {
+	if err := h.proven(r.Context()); err != nil {
+		return err
+	}
 	row, err := h.Store.Webhook(r.Context(), r.PathValue("id"))
 	if err != nil {
 		return err

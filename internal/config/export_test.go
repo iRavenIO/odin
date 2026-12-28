@@ -19,3 +19,6 @@ func (s *Service) BeforeCreate(f func()) { s.beforeCreate = f }
 
 // Pause takes the place of the wait after a failed test.
 func (s *Service) Pause(f func(time.Duration)) { s.pause = f }
+
+// Proofs is the table of the settings that ask for a recent proof.
+var Proofs = proofs

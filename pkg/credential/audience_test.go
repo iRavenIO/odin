@@ -30,7 +30,7 @@ func TestAudience_OnlyItsOwnToken(t *testing.T) {
 		status, _ := w.send(w.iss.Token(t, map[string]any{"aud": json.RawMessage(form), "sub": user, "sid": ses, "role": "admin", "auth_time": signedIn}))
 		require.Equal(t, 200, status, form)
 		require.Equal(t, credential.Caller{Tenant: w.iss.Tenant, Kind: credential.User, User: user, Role: "admin", Client: "cli_test",
-			Session: ses, Audience: "bifrost", SignedInAt: time.Unix(signedIn, 0), AMR: []string{"pwd"}}, w.got)
+			Session: ses, Audience: "bifrost", SignedInAt: time.Unix(signedIn, 0), SaysSignedInAt: true, AMR: []string{"pwd"}}, w.got)
 	}
 	for _, form := range []string{`"odin"`, `["odin"]`, `["bifrost","odin"]`, `["odin","bifrost"]`, `["bifrost","cli_test"]`,
 		`["bifrost","bifrost"]`, `[]`, `""`, `[""]`, `null`, `"Bifrost"`, `"bifrost "`, `"bifrost odin"`, `"*"`, `{"bifrost":true}`, `true`} {

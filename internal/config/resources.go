@@ -15,6 +15,7 @@ import (
 
 	"github.com/iRavenIO/odin/internal/domain"
 	"github.com/iRavenIO/odin/internal/mail"
+	"github.com/iRavenIO/odin/internal/proof"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/resources"
 	"github.com/iRavenIO/odin/internal/store"
@@ -516,6 +517,9 @@ func (s *Service) putResource(w http.ResponseWriter, r *http.Request) error {
 	if sh.kind == boot {
 		return errs.New("setting_locked")
 	}
+	if err := s.proven(r, full(name, sh.required[0])); err != nil {
+		return err
+	}
 	var body map[string]json.RawMessage
 	if err := httpx.Decode(r, &body, httpx.MaxBody); err != nil {
 		return err
@@ -534,7 +538,7 @@ func (s *Service) putResource(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), finishWrite)
 	defer cancel()
-	events, err := s.save(ctx, t, notes, who(r.Context()))
+	events, err := s.save(ctx, t, notes, proof.Actor(credential.From(r.Context())))
 	if err != nil {
 		return err
 	}

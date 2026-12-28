@@ -37,6 +37,7 @@ Put it only before routes that must not accept a token which other products rece
 - A key begins with `odk_`. Only its SHA-256 hash is looked up.
 - Only a token with `first_party: true` acts as the user. Any other is another application's: `Caller.App`, no `Role`, and `Scopes` from the claim `scope` (at most 20, each 1 to 64 of `a-z0-9._`, or the token is refused).
 - `Caller.Rights` is there only for the role `manager` in a token of one of the platform's own applications. A claim `rights` of another form, or with more than 20 entries, is no right.
+- `Caller.Recent` tells whether `SignedInAt` is less than 10 minutes ago, and not known never is. A service that refuses for it answers `forbidden` with the reason `sign_in_again`. `Caller.SaysSignedInAt` is false when the token does not name the time at all, as one of an older Heimdall; a newer one writes `null` when it does not know.
 - `Caller.OwnApp` is true only with `App`, and only when the claim `own_app` is exactly `true` and the token names a client. A service's token with the claim is refused. A token that has both `first_party` and `own_app`, with whatever values, is refused.
 - Three fields say how sure the person behind a token is. Only a token of one of the platform's own applications has them, never a key, and none gives a permission. A claim that is missing or has another form is "not known", and a service that decides by the field refuses then.
 

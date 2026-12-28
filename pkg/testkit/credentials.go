@@ -80,7 +80,7 @@ func (i *Issuer) Token(t *testing.T, claims map[string]any) string {
 	t.Helper()
 	now := i.clock.Now()
 	c := jwt.MapClaims{"iss": i.Base + "/heimdall", "sub": ids.New("usr"), "tid": i.Tenant, "aud": []string{"odin", "cli_test"},
-		"sid": ids.New("ses"), "cid": "cli_test", "first_party": true, "iat": now.Unix(), "exp": now.Add(10 * time.Minute).Unix(), "amr": []string{"pwd"}}
+		"sid": ids.New("ses"), "cid": "cli_test", "first_party": true, "iat": now.Unix(), "auth_time": now.Unix(), "exp": now.Add(10 * time.Minute).Unix(), "amr": []string{"pwd"}}
 	for k, v := range claims {
 		if v == nil {
 			delete(c, k)

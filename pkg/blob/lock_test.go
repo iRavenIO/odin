@@ -257,12 +257,21 @@ func TestListVersions(t *testing.T) {
 	}
 }
 
-type onePage struct{ closed func() }
+// onePage answers every question with the same page, which says that more follow.
+type onePage struct {
+	page   string
+	closed func()
+}
 
 func (p onePage) RoundTrip(r *http.Request) (*http.Response, error) {
-	const page = `<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>x</NextKeyMarker><NextVersionIdMarker>y</NextVersionIdMarker>` +
-		`<Version><Key>a</Key><VersionId>v1</VersionId></Version></ListVersionsResult>`
-	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r, Body: body{strings.NewReader(page), p.closed}}, nil
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: r, Body: body{strings.NewReader(p.page), p.closed}}, nil
+}
+
+func (p onePage) store(t *testing.T) *Store {
+	t.Helper()
+	c, err := minio.New("store.example", &minio.Options{Creds: credentials.NewStaticV4("a", "s", ""), Region: "r", Transport: p})
+	require.NoError(t, err)
+	return &Store{c: c, bucket: "bucket"}
 }
 
 type body struct {
@@ -276,16 +285,32 @@ func (b body) Close() error {
 }
 
 // The client library ends the list without a word when the caller leaves between two pages, but not each time.
-func TestListVersions_TheCallerLeavesBetweenPages(t *testing.T) {
+func TestList_TheCallerLeavesBetweenPages(t *testing.T) {
+	const versions = `<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>x</NextKeyMarker><NextVersionIdMarker>y</NextVersionIdMarker>` +
+		`<Version><Key>a</Key><VersionId>v1</VersionId></Version></ListVersionsResult>`
+	const objects = `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>x</NextContinuationToken>` +
+		`<Contents><Key>a</Key></Contents></ListBucketResult>`
 	for range 50 {
 		ctx, cancel := context.WithCancel(t.Context())
-		c, err := minio.New("store.example", &minio.Options{Creds: credentials.NewStaticV4("a", "s", ""), Region: "r", Transport: onePage{cancel}})
-		require.NoError(t, err)
 		var last error
-		for _, err := range (&Store{c: c, bucket: "bucket"}).ListVersions(ctx, "") {
+		for _, err := range (onePage{versions, cancel}).store(t).ListVersions(ctx, "") {
 			last = err
 		}
 		cancel()
 		require.ErrorIs(t, last, context.Canceled)
+
+		ctx, cancel = context.WithCancel(t.Context())
+		out, err := (onePage{objects, cancel}).store(t).List(ctx, "", "")
+		cancel()
+		require.ErrorIs(t, err, context.Canceled)
+		require.Nil(t, out)
 	}
+}
+
+func TestList_StopsAtAThousand(t *testing.T) {
+	page := `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>x</NextContinuationToken>` +
+		strings.Repeat(`<Contents><Key>a</Key></Contents>`, 300) + `</ListBucketResult>`
+	out, err := (onePage{page, func() {}}).store(t).List(t.Context(), "", "")
+	require.NoError(t, err)
+	require.Len(t, out, 1000)
 }

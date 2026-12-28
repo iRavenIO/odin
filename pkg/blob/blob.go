@@ -209,8 +209,12 @@ func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error
 		}
 		out = append(out, Object{strings.TrimPrefix(i.Key, s.prefix), i.Size, i.LastModified})
 		if len(out) == 1000 {
-			break
+			return out, nil
 		}
+	}
+	// The client ends the list without a word when the context ended between two pages.
+	if err := ctx.Err(); err != nil {
+		return nil, fault(err)
 	}
 	return out, nil
 }

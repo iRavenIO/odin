@@ -258,8 +258,13 @@ func TestOpen_EachStep(t *testing.T) {
 	if !*update {
 		return
 	}
-	require.NoError(t, os.RemoveAll("testdata"))
-	require.NoError(t, os.Mkdir("testdata", 0o755))
+	was, err := filepath.Glob("testdata/*.json")
+	require.NoError(t, err)
+	for _, name := range was {
+		if name != deviceFile {
+			require.NoError(t, os.Remove(name))
+		}
+	}
 	for _, c := range f.Cases {
 		require.NoError(t, os.WriteFile(filepath.Join("testdata", c.File), []byte(c.Document+"\n"), 0o644))
 	}
@@ -311,15 +316,17 @@ func TestOpen_NothingForgottenPasses(t *testing.T) {
 	_, err := signed.Open(t.Context(), []byte(document), whole())
 	require.NoError(t, err)
 	for name, forget := range map[string]func(*signed.Expect){
-		"type":         func(x *signed.Expect) { x.Type = "" },
-		"issuer":       func(x *signed.Expect) { x.Issuer = "" },
-		"tenant":       func(x *signed.Expect) { x.Tenant = "" },
-		"name":         func(x *signed.Expect) { x.Name = "" },
-		"person":       func(x *signed.Expect) { x.Person = signed.Person{} },
-		"empty person": func(x *signed.Expect) { x.Person = signed.ForPerson("") },
-		"time":         func(x *signed.Expect) { x.Now = time.Time{} },
-		"keys":         func(x *signed.Expect) { x.Keys = nil },
-		"way":          func(x *signed.Expect) { x.OnCluster = nil },
+		"type":                   func(x *signed.Expect) { x.Type = "" },
+		"issuer":                 func(x *signed.Expect) { x.Issuer = "" },
+		"tenant":                 func(x *signed.Expect) { x.Tenant = "" },
+		"name":                   func(x *signed.Expect) { x.Name = "" },
+		"person":                 func(x *signed.Expect) { x.Person = signed.Person{} },
+		"empty person":           func(x *signed.Expect) { x.Person = signed.ForPerson("") },
+		"time":                   func(x *signed.Expect) { x.Now = time.Time{} },
+		"keys":                   func(x *signed.Expect) { x.Keys = nil },
+		"way":                    func(x *signed.Expect) { x.OnCluster = nil },
+		"one way":                func(x *signed.Expect) { x.OnDevice = &signed.Device{} },
+		"type of the statements": func(x *signed.Expect) { x.Type = "odin-epoch+jws" },
 	} {
 		x := whole()
 		forget(&x)
@@ -373,6 +380,7 @@ func TestSeal_RefusesWhatOpenWouldRefuse(t *testing.T) {
 	}
 	for _, err := range []error{
 		second(signed.Seal("", payload(), key.key, key.kid)),
+		second(signed.Seal("odin-epoch+jws", payload(), key.key, key.kid)),
 		second(signed.Seal(docType, payload(), nil, key.kid)),
 		second(signed.Seal(docType, payload(), key.key, other.kid)),
 	} {

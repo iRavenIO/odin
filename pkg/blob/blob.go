@@ -196,14 +196,12 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 
 // List returns up to 1,000 objects whose key begins with prefix, in order, after the key after.
 func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
 	o := minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true}
 	if after != "" {
 		o.StartAfter = s.prefix + after
 	}
 	var out []Object
-	for i := range s.c.ListObjects(ctx, s.bucket, o) {
+	for i := range s.c.ListObjectsIter(ctx, s.bucket, o) {
 		if i.Err != nil {
 			return nil, fault(i.Err)
 		}

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -313,4 +314,27 @@ func TestList_StopsAtAThousand(t *testing.T) {
 	out, err := (onePage{page, func() {}}).store(t).List(t.Context(), "", "")
 	require.NoError(t, err)
 	require.Len(t, out, 1000)
+}
+
+// Nothing here waits, so no goroutine is on its way out when they are counted.
+func TestList_LeftEarlyLeavesNothingBehind(t *testing.T) {
+	versions := (onePage{`<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>x</NextKeyMarker><NextVersionIdMarker>y</NextVersionIdMarker>` +
+		strings.Repeat(`<Version><Key>a</Key><VersionId>v1</VersionId></Version>`, 100) + `</ListVersionsResult>`, func() {}}).store(t)
+	objects := (onePage{`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>x</NextContinuationToken>` +
+		strings.Repeat(`<Contents><Key>a</Key></Contents>`, 300) + `</ListBucketResult>`, func() {}}).store(t)
+	before := runtime.NumGoroutine()
+	for range 100 {
+		for _, err := range versions.ListVersions(t.Context(), "") {
+			require.NoError(t, err)
+			break
+		}
+	}
+	require.Less(t, runtime.NumGoroutine(), before+50, "versions")
+	before = runtime.NumGoroutine()
+	for range 100 {
+		out, err := objects.List(t.Context(), "", "")
+		require.NoError(t, err)
+		require.Len(t, out, 1000)
+	}
+	require.Less(t, runtime.NumGoroutine(), before+50, "objects")
 }

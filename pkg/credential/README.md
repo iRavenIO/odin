@@ -29,6 +29,7 @@ handler := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Req
 - `Caller.Rights` is there only for the role `manager` in a token of one of the platform's own applications. A claim `rights` of another form, or with more than 20 entries, is no right.
 - `Caller.OwnApp` is true only with `App`, and only when the claim `own_app` is exactly `true` and the token names a client. A service's token with the claim is refused. A token that has both `first_party` and `own_app`, with whatever values, is refused.
 - A revocation takes effect within 5 seconds.
+- `Caller.Client` of a key is the key client that Heimdall published with it, `kcl_` and a ULID. It stays the same when the key is replaced. A key without one, or with a value of another form, has an empty `Client`. It decides nothing: permissions, rate limits and kept answers go by the key.
 - A key names a user with the header `odin-user` only with the scope `act_for_user`, unless it is that user's own key.
 - Such a user must have the published record `heimdall:user:<id>`, or the call is `403 forbidden`. The caller then has the user's `Groups` and `Attrs`, and the role in `ActingRole`, which gives no permission. The record is remembered for 4 seconds.
 - `Verifier.Published(ctx, user)` reads that record for a service whose rules read the role and the attributes of the owner of a user's own key. A record that is missing or of another form is "not found"; only a cache that does not answer is an error. It gives no permission.

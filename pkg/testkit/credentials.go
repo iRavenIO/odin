@@ -110,7 +110,7 @@ func (i *Issuer) AppToken(t *testing.T, claims map[string]any, scopes ...string)
 // Key makes a key and publishes its record.
 func (i *Issuer) Key(t *testing.T, scopes ...string) string { return i.KeyWith(t, nil, scopes...) }
 
-// KeyWith makes a key whose record is changed by fields: user, groups or expires_at.
+// KeyWith makes a key whose record is changed by fields: user, groups, client or expires_at.
 func (i *Issuer) KeyWith(t *testing.T, fields map[string]any, scopes ...string) string {
 	t.Helper()
 	secret := make([]byte, 32)

@@ -11,6 +11,7 @@ The packages every Odin service shares. One way to do a thing lives here: one cl
 | [`httpx`](httpx/README.md) | The form of answers and lists, and the middleware |
 | [`errs`](errs/README.md) | The error codes |
 | [`signed`](signed/README.md) | Signs documents for clients, and checks them |
+| [`signed/keeper`](signed/keeper/README.md) | Keeps the key that a product signs them with |
 
 ## Stores and outside systems
 

@@ -8,6 +8,7 @@ Documents that a product signs for a client, and that a client or another servic
 | `open.go` | `Open`, `Expect`, `ForPerson`, `NoPerson`, `Cluster` |
 | `device.go` | `Device`, `Rule`, `NoRule`, `Held` |
 | `mark.go` | `Marks`, `FileMarks`, `ForgetMark`: what a device remembers |
+| `lock_*.go` | The lock of a folder of marks on each system |
 | `statement.go` | `MakeStatement`: which key an epoch has, and why it began |
 | `chain.go` | `ReadEpochs`, and the walk from one epoch to the newest |
 | `head.go` | `ReadHead`: the epoch, the `seq` and the live key that a product publishes |
@@ -95,7 +96,7 @@ For each issuer, name and person the device keeps the epoch, its public key, the
 - **After the expiry.** `Held` gives the last document of the expected person, checked again, and since when it is expired. Whether it still counts is the product's choice. Only `signed_nothing_held` means that there is none.
 - **The rule** sees the body of the held document and of the new one. The held one is missing when there is none, and after an epoch that began with another reason than `changed`.
 - **What the device learned stays.** When the walk meets an epoch that began with another reason than `changed`, the mark keeps that epoch, also when the new document is refused. The documents of the epochs before it are refused from then on, and `Held` says `signed_epoch_ended`. The document, `seq` and `iat` of the mark stay as they were.
-- `FileMarks` keeps a mark as a file and may be shared by several programs. The file system needs hard links; some app sandboxes and file systems have none. An app with a store of its own implements `Marks`. Its `Save` must compare the revision and write in one step, and the revision must go on after `Forget`, so that a call from before cannot bring a mark back.
+- `FileMarks` keeps a mark as a file and may be shared by several programs. Every call holds the lock of the folder, and the system gives it back when a program dies. Never remove the file `lock` while a program runs. The file system needs locks. They are there for Linux, macOS, iOS, Android, the BSDs and Windows; the one for Windows is built and never tried. On another system `NewFileMarks` is an error. An app with a store of its own implements `Marks`. Its `Save` must compare the revision and write in one step, and the revision must go on after `Forget`, so that a call from before cannot bring a mark back.
 
 ## The epochs
 

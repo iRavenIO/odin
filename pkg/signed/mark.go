@@ -1,6 +1,7 @@
 package signed
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,10 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -89,15 +89,20 @@ func ForgetMark(ctx context.Context, marks Marks, issuer string, now time.Time) 
 
 // FileMarks keeps each mark in a file of a folder. Several programs may use the folder at once.
 //
-// A file has the mark's revision in its name and is never written again: a new revision is a new file, which appears
-// whole or not at all and only if no other program made it first. Then the older ones go. A forgotten mark is a file too,
-// without anything of the person.
+// Every call holds the lock of the folder, so a comparison and its write are one step. The system gives the lock back when
+// a program dies. A new mark takes the place of the old one whole or not at all. A forgotten mark is a file too, without the
+// person's document or id. The name of a file holds a hash of the issuer, and one of the document's name and the person:
+// whoever knows an id can find out whether the folder has a mark for it.
 type FileMarks struct{ dir string }
 
-// NewFileMarks keeps the marks in the folder, which it makes if it is absent. The file system needs hard links.
+// NewFileMarks keeps the marks in the folder, which it makes if it is absent. The file system needs locks. On a system for
+// which this package has none it is an error.
 func NewFileMarks(dir string) (*FileMarks, error) {
 	if dir == "" {
 		return nil, errors.New("signed: the folder of the marks has no name")
+	}
+	if !canLock {
+		return nil, fmt.Errorf("signed: no lock for files on this system: %w", errors.ErrUnsupported)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -108,9 +113,14 @@ func NewFileMarks(dir string) (*FileMarks, error) {
 const (
 	markEnd    = ".mark"
 	unfinished = "new-"
-	// longest is the number of digits of the highest revision.
-	longest = 16
+	// lockFile is never removed: two programs could else hold the locks of two files.
+	lockFile = "lock"
+	lockPoll = 5 * time.Millisecond
+	// believed is the highest revision that Forget goes on from. No device comes near it by writing.
+	believed = largest / 2
 )
+
+var errMark = errors.New("signed: the file of the mark holds something else")
 
 func digest(parts ...string) string {
 	h := sha256.New()
@@ -122,123 +132,99 @@ func digest(parts ...string) string {
 
 func ofIssuer(issuer string) string { return digest(issuer) + "-" }
 
-func ofPlace(p Place) string { return ofIssuer(p.Issuer) + digest(p.Name, p.Person) + "-" }
+func fileOf(p Place) string { return ofIssuer(p.Issuer) + digest(p.Name, p.Person) + markEnd }
 
-// files gives the names of the files that begin with prefix, in the order of their revisions.
-func (f *FileMarks) files(prefix string) ([]string, error) {
-	all, err := os.ReadDir(f.dir)
+// lock waits until no other call works in the folder.
+func (f *FileMarks) lock(ctx context.Context) (func(), error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	l, err := os.OpenFile(filepath.Join(f.dir, lockFile), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}
-	var names []string
-	for _, e := range all {
-		if strings.HasPrefix(e.Name(), prefix) && (prefix == unfinished || strings.HasSuffix(e.Name(), markEnd)) {
-			names = append(names, e.Name())
+	for {
+		held, err := tryLock(l)
+		if held {
+			return func() { unlock(l); _ = l.Close() }, nil
 		}
+		if err == nil {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+			case <-time.After(lockPoll):
+				continue
+			}
+		}
+		_ = l.Close()
+		return nil, err
 	}
-	slices.Sort(names)
-	return names, nil
 }
 
-func fileOf(prefix string, revision int64) string {
-	return fmt.Sprintf("%s%0*d%s", prefix, longest, revision, markEnd)
-}
-
-// revisionOf reads the revision in a name of a file that begins with prefix.
-func revisionOf(prefix, name string) (int64, error) {
-	n, err := strconv.ParseInt(strings.TrimSuffix(name[len(prefix):], markEnd), 10, 64)
-	if err != nil || n < 1 || n > largest || fileOf(prefix, n) != name {
-		return 0, errors.New("signed: a file of the marks has another name")
-	}
-	return n, nil
-}
-
-// Load reads the file with the highest revision.
+// Load reads the file of the place.
 func (f *FileMarks) Load(ctx context.Context, place Place) (*Mark, error) {
-	prefix := ofPlace(place)
-	for range tries {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		names, err := f.files(prefix)
-		if err != nil || len(names) == 0 {
-			return nil, err
-		}
-		name := names[len(names)-1]
-		b, err := os.ReadFile(filepath.Join(f.dir, name))
-		if errors.Is(err, fs.ErrNotExist) {
-			// A newer one took its place in between.
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		var m Mark
-		if json.Unmarshal(b, &m) != nil || name != fileOf(prefix, m.Revision) || !m.Forgotten && m.Place != place {
-			return nil, errors.New("signed: the file of the mark holds something else")
-		}
-		m.Place = place
-		return &m, nil
+	release, err := f.lock(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return nil, errors.New("signed: the file of the mark is named and not there")
+	defer release()
+	return f.read(place)
 }
 
-// Save makes the file of the next revision.
-func (f *FileMarks) Save(_ context.Context, next Mark) (bool, error) {
-	prefix := ofPlace(next.Place)
-	names, err := f.files(prefix)
+func (f *FileMarks) read(place Place) (*Mark, error) {
+	name := filepath.Join(f.dir, fileOf(place))
+	b, err := os.ReadFile(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, err = os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
+			return nil, nil
+		}
+		// A link to nothing.
+		return nil, errMark
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m Mark
+	if json.Unmarshal(b, &m) != nil || m.Revision < 1 || !m.Forgotten && m.Place != place {
+		return nil, errMark
+	}
+	m.Place = place
+	return &m, nil
+}
+
+// Save writes the file of the place if it holds the revision before.
+func (f *FileMarks) Save(ctx context.Context, next Mark) (bool, error) {
+	release, err := f.lock(ctx)
 	if err != nil {
 		return false, err
 	}
-	var kept int64
-	if len(names) > 0 {
-		if kept, err = revisionOf(prefix, names[len(names)-1]); err != nil {
-			return false, err
-		}
+	defer release()
+	kept, err := f.read(next.Place)
+	if err != nil {
+		return false, err
 	}
-	if next.Revision != kept+1 {
+	var revision int64
+	if kept != nil {
+		revision = kept.Revision
+	}
+	if next.Revision != revision+1 {
 		return false, nil
 	}
-	return f.add(prefix, next)
+	b, err := json.Marshal(next)
+	if err != nil {
+		return false, err
+	}
+	if err := f.write(fileOf(next.Place), b); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-// add makes a file, if nobody made it or a newer one before, and removes the older ones.
-func (f *FileMarks) add(prefix string, m Mark) (bool, error) {
-	b, err := json.Marshal(m)
-	if err != nil {
-		return false, err
-	}
-	whole, err := f.write(b)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = os.Remove(whole) }()
-	name := fileOf(prefix, m.Revision)
-	// Without the unfinished file the marks were forgotten in between.
-	if err := os.Link(whole, filepath.Join(f.dir, name)); errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
-		return false, nil
-	} else if err != nil {
-		return false, err
-	}
-	f.settle()
-	// Others may have gone past this revision and removed it before the link was made.
-	names, err := f.files(prefix)
-	if err != nil {
-		return false, err
-	}
-	for _, old := range names {
-		if old < name {
-			_ = os.Remove(filepath.Join(f.dir, old))
-		}
-	}
-	return len(names) > 0 && names[len(names)-1] == name, nil
-}
-
-// write puts the bytes into a file that has no mark's name.
-func (f *FileMarks) write(b []byte) (string, error) {
+// write puts the bytes in the place of what the file held. The caller has the lock.
+func (f *FileMarks) write(name string, b []byte) error {
 	t, err := os.CreateTemp(f.dir, unfinished+"*")
 	if err != nil {
-		return "", err
+		return err
 	}
 	_, err = t.Write(b)
 	if err == nil {
@@ -247,42 +233,45 @@ func (f *FileMarks) write(b []byte) (string, error) {
 	if closed := t.Close(); err == nil {
 		err = closed
 	}
+	if err == nil {
+		err = os.Rename(t.Name(), filepath.Join(f.dir, name))
+	}
 	if err != nil {
 		_ = os.Remove(t.Name())
-		return "", err
+		return err
 	}
-	return t.Name(), nil
-}
-
-// settle asks the system to keep the names in the folder through a loss of power. Not every system can.
-func (f *FileMarks) settle() {
+	// The new name stays through a loss of power. Not every system can promise it.
 	if d, err := os.Open(f.dir); err == nil {
 		_ = d.Sync()
 		_ = d.Close()
 	}
+	return nil
 }
 
-// Forget writes a forgotten mark after each one of the issuer. It also removes what a program that died left unfinished.
+// Forget writes a forgotten mark over each one of the issuer. It also removes what a program that died left unfinished.
 func (f *FileMarks) Forget(ctx context.Context, issuer string) (int, error) {
-	names, err := f.files(unfinished)
+	release, err := f.lock(ctx)
 	if err != nil {
 		return 0, err
 	}
-	for _, name := range names {
-		_ = os.Remove(filepath.Join(f.dir, name))
-	}
-	if names, err = f.files(ofIssuer(issuer)); err != nil {
+	defer release()
+	all, err := os.ReadDir(f.dir)
+	if err != nil {
 		return 0, err
 	}
 	forgot := 0
-	done := map[string]bool{}
-	for _, name := range names {
-		prefix := name[:min(len(name), len(ofPlace(Place{})))]
-		if done[prefix] {
+	for _, e := range all {
+		name := e.Name()
+		if strings.HasPrefix(name, unfinished) {
+			if err := os.Remove(filepath.Join(f.dir, name)); err != nil {
+				return forgot, err
+			}
 			continue
 		}
-		done[prefix] = true
-		was, err := f.forget(ctx, prefix)
+		if !strings.HasPrefix(name, ofIssuer(issuer)) || !strings.HasSuffix(name, markEnd) || len(name) != len(fileOf(Place{})) {
+			continue
+		}
+		was, err := f.forget(name)
 		if err != nil {
 			return forgot, err
 		}
@@ -293,29 +282,27 @@ func (f *FileMarks) Forget(ctx context.Context, issuer string) (int, error) {
 	return forgot, nil
 }
 
-// forget says whether there was a mark that was not forgotten yet.
-func (f *FileMarks) forget(ctx context.Context, prefix string) (bool, error) {
-	for range tries {
-		if err := ctx.Err(); err != nil {
+// forget says whether the file held a mark that was not forgotten yet.
+func (f *FileMarks) forget(name string) (bool, error) {
+	// The revision before is not known when the file does not tell it. A call from before the forgetting knows it, so the
+	// next one is a number that such a call cannot meet.
+	revision := believed/4 + rand.Int64N(believed/4)
+	var m Mark
+	b, err := os.ReadFile(filepath.Join(f.dir, name))
+	if err == nil && json.Unmarshal(b, &m) == nil && m.V == version && m.Revision >= 1 && m.Revision <= believed {
+		if same, err := forgottenAt(m.Revision); err != nil || bytes.Equal(b, same) {
 			return false, err
 		}
-		names, err := f.files(prefix)
-		if err != nil || len(names) == 0 {
-			return false, err
-		}
-		name := names[len(names)-1]
-		revision, err := revisionOf(prefix, name)
-		if err != nil {
-			return false, err
-		}
-		var m Mark
-		if b, err := os.ReadFile(filepath.Join(f.dir, name)); err == nil && json.Unmarshal(b, &m) == nil && m.Forgotten {
-			return false, nil
-		}
-		wrote, err := f.add(prefix, Mark{V: version, Revision: revision + 1, Forgotten: true})
-		if err != nil || wrote {
-			return wrote, err
+		if !m.Forgotten && fileOf(m.Place) == name {
+			revision = m.Revision
 		}
 	}
-	return false, errors.New("signed: other calls always write first")
+	if b, err = forgottenAt(revision + 1); err != nil {
+		return false, err
+	}
+	return true, f.write(name, b)
+}
+
+func forgottenAt(revision int64) ([]byte, error) {
+	return json.Marshal(Mark{V: version, Revision: revision, Forgotten: true})
 }

@@ -611,7 +611,7 @@ func TestDevice_TheProductsRule(t *testing.T) {
 
 func files(t *testing.T, dir string) []string {
 	t.Helper()
-	names, err := filepath.Glob(filepath.Join(dir, "*"))
+	names, err := filepath.Glob(filepath.Join(dir, "*.mark"))
 	require.NoError(t, err)
 	return names
 }
@@ -659,7 +659,8 @@ func TestDevice_AnEditedMark(t *testing.T) {
 		"another key":          func(m map[string]any) { m["jwk"] = newPair(t).jwk(t) },
 		"no document":          func(m map[string]any) { delete(m, "document") },
 		"an epoch that ended":  func(m map[string]any) { m["ended"] = 1 },
-		"another revision":     func(m map[string]any) { m["revision"] = 7 },
+		"no revision":          func(m map[string]any) { delete(m, "revision") },
+		"the last revision":    func(m map[string]any) { m["revision"] = 1<<53 - 1 },
 		"another form":         func(m map[string]any) { m["v"] = 2 },
 		"another tenant":       func(m map[string]any) { m["tid"] = "tnt_b" },
 	} {
@@ -772,6 +773,46 @@ func TestFileMarks_WhatADeadProgramLeft(t *testing.T) {
 	require.Equal(t, 1, note.Marks)
 	require.NoFileExists(t, left)
 	require.NoError(t, d.open(p, p.document(5, start), start))
+}
+
+func TestForgetMark_AMarkThatCannotBeRead(t *testing.T) {
+	place := signed.Place{Issuer: issuer, Name: docName, Person: person}
+	for _, content := range []string{"", "x", `{"v":1}`, "9999999999999999", "9007199254740991", "9007199254740989"} {
+		p, d := newProduct(t), newDevice(t)
+		require.NoError(t, d.open(p, p.document(5, start), start))
+		before, err := d.marks.Load(t.Context(), place)
+		require.NoError(t, err)
+		name := files(t, d.dir)[0]
+		b, err := os.ReadFile(name)
+		require.NoError(t, err)
+		if len(content) == 16 {
+			content = strings.Replace(string(b), `"revision":1`, `"revision":`+content, 1)
+		}
+		require.NoError(t, os.WriteFile(name, []byte(content), 0o600))
+		if !strings.Contains(content, "9007199254740989") {
+			_, err = signed.Held(t.Context(), d.expect(person, start))
+			require.ErrorIs(t, err, signed.MarkUnavailable, content)
+			require.ErrorIs(t, d.open(p, p.document(6, start), start), signed.MarkUnavailable, content)
+		}
+		note, err := signed.ForgetMark(t.Context(), d.marks, issuer, time.Unix(start, 0))
+		require.NoError(t, err, content)
+		require.Equal(t, 1, note.Marks, content)
+
+		before.Revision++
+		wrote, err := d.marks.Save(t.Context(), *before)
+		require.NoError(t, err, content)
+		require.False(t, wrote, "%s: a call from before", content)
+		_, err = signed.Held(t.Context(), d.expect(person, start))
+		require.ErrorIs(t, err, signed.NothingHeld, content)
+		for seq := range int64(4) {
+			require.NoError(t, d.open(p, p.document(seq, start), start), content)
+		}
+		for _, want := range []int{1, 0} {
+			note, err = signed.ForgetMark(t.Context(), d.marks, issuer, time.Unix(start, 0))
+			require.NoError(t, err)
+			require.Equal(t, want, note.Marks)
+		}
+	}
 }
 
 // Many programs take documents at once, each with a store of its own on the same folder.

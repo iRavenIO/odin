@@ -47,6 +47,8 @@ func (w *web) RoundTrip(r *http.Request) (*http.Response, error) {
 	return res, nil
 }
 
+func (w *web) client() *http.Client { return &http.Client{Transport: w} }
+
 func (w *web) set(address, answer string) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -103,7 +105,7 @@ func (h *hand) add(d time.Duration) {
 func reader() (*signed.KeySets, *web, *hand) {
 	w := &web{answers: map[string]string{}, reads: map[string]int{}}
 	h := &hand{now: time.Unix(start, 0)}
-	return signed.NewKeySets(&http.Client{Transport: w}, h.Now), w, h
+	return signed.NewKeySets(w.client(), h.Now), w, h
 }
 
 const (

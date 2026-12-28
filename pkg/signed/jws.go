@@ -65,9 +65,6 @@ func readHeader(protected, typ string) (header, error) {
 
 // sign gives the protected header and the signature over it and the encoded payload.
 func sign(typ, payload string, key *ecdsa.PrivateKey, kid string) (protected, signature string, err error) {
-	if typ == "" {
-		return "", "", errors.New("signed: the type is empty")
-	}
 	if key == nil {
 		return "", "", errors.New("signed: there is no key")
 	}

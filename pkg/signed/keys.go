@@ -84,8 +84,8 @@ const (
 	// keysPause is the least time between two reads for one issuer, so that documents with invented keys cause no
 	// flood of them.
 	keysPause   = 10 * time.Second
-	keysTimeout = 5 * time.Second
-	keysLargest = 1 << 20
+	readTimeout = 5 * time.Second
+	readLargest = 1 << 20
 )
 
 // KeySets reads the published key sets of issuers. Its method Key is a KeyFunc.
@@ -108,16 +108,20 @@ type keySet struct {
 
 // NewKeySets reads with the client, or with one of its own when it is nil. now is the clock.
 func NewKeySets(client *http.Client, now func() time.Time) *KeySets {
+	return &KeySets{http: publicReader(client), now: now, sets: map[string]*keySet{}}
+}
+
+// publicReader is a client that reads an issuer's public records from the issuer's own address and from no other.
+func publicReader(client *http.Client) *http.Client {
 	c := http.Client{}
 	if client != nil {
 		c = *client
 	}
-	// The keys come from the issuer's own address and from no other.
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	if c.Timeout <= 0 || c.Timeout > keysTimeout {
-		c.Timeout = keysTimeout
+	if c.Timeout <= 0 || c.Timeout > readTimeout {
+		c.Timeout = readTimeout
 	}
-	return &KeySets{http: &c, now: now, sets: map[string]*keySet{}}
+	return &c
 }
 
 // Key finds a key in the set at <issuer>/.well-known/jwks.json. The set of each issuer is kept apart. It is read again
@@ -189,7 +193,7 @@ func (s *KeySets) fetch(ctx context.Context, set *keySet, address string) {
 }
 
 func (s *KeySets) get(ctx context.Context, address string) (map[string]*ecdsa.PublicKey, error) {
-	body, err := fetch(ctx, s.http, address, keysLargest)
+	body, err := fetch(ctx, s.http, address)
 	if err != nil {
 		return nil, err
 	}
@@ -213,11 +217,13 @@ func (s *KeySets) get(ctx context.Context, address string) (map[string]*ecdsa.Pu
 	return keys, nil
 }
 
-func fetch(ctx context.Context, client *http.Client, address string, largest int64) ([]byte, error) {
+func fetch(ctx context.Context, client *http.Client, address string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, err
 	}
+	// A cache on the way may hold a list from before the newest key.
+	req.Header.Set("Cache-Control", "no-cache")
 	res, err := client.Do(req)
 	if err != nil {
 		return nil, err
@@ -226,11 +232,11 @@ func fetch(ctx context.Context, client *http.Client, address string, largest int
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("signed: %s answered %d", address, res.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, largest+1))
+	body, err := io.ReadAll(io.LimitReader(res.Body, readLargest+1))
 	if err != nil {
 		return nil, err
 	}
-	if int64(len(body)) > largest {
+	if len(body) > readLargest {
 		return nil, errors.New("signed: the answer is too large")
 	}
 	return body, nil

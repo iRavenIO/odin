@@ -40,6 +40,8 @@ type Expect struct {
 
 	// OnCluster is the way of a service that can read the product's head.
 	OnCluster *Cluster
+	// OnDevice is the way of a program that is often offline and keeps a mark.
+	OnDevice *Device
 }
 
 // Cluster is the way of a service on a cluster: the document must be the one that the product's head names. So it needs
@@ -50,9 +52,10 @@ type Cluster struct {
 }
 
 func (x Expect) check() error {
+	if err := checkType(x.Type); err != nil {
+		return err
+	}
 	switch {
-	case x.Type == "":
-		return errors.New("signed: no type is expected")
 	case x.Issuer == "":
 		return errors.New("signed: no issuer is expected")
 	case x.Tenant == "":
@@ -65,8 +68,10 @@ func (x Expect) check() error {
 		return errors.New("signed: the time is not given")
 	case x.Keys == nil:
 		return errors.New("signed: there is no way to the keys")
-	case x.OnCluster == nil:
+	case (x.OnCluster == nil) == (x.OnDevice == nil):
 		return errors.New("signed: exactly one way is needed")
+	case x.OnDevice != nil:
+		return x.OnDevice.check()
 	}
 	return nil
 }
@@ -77,18 +82,23 @@ func Open(ctx context.Context, document []byte, x Expect) (Payload, error) {
 	if err := x.check(); err != nil {
 		return Payload{}, err
 	}
-	p, kid, err := x.open(ctx, document)
+	p, kid, err := x.genuine(document, func(kid string) (*ecdsa.PublicKey, error) { return x.key(ctx, kid) })
 	if err != nil {
 		return Payload{}, err
 	}
-	if err := x.OnCluster.check(p, kid); err != nil {
+	if x.OnDevice != nil {
+		err = x.OnDevice.take(ctx, x, document, p, kid)
+	} else if err = p.checkTimes(x.Now.Unix(), 0); err == nil {
+		err = x.OnCluster.check(p, kid)
+	}
+	if err != nil {
 		return Payload{}, err
 	}
 	return p, nil
 }
 
-// open does the steps that every place does.
-func (x Expect) open(ctx context.Context, document []byte) (Payload, string, error) {
+// genuine does the steps that need no clock: the signature by a key that find gives, and for whom and what the document is.
+func (x Expect) genuine(document []byte, find func(kid string) (*ecdsa.PublicKey, error)) (Payload, string, error) {
 	var e envelope
 	if json.Unmarshal(document, &e) != nil {
 		return Payload{}, "", Malformed
@@ -97,7 +107,7 @@ func (x Expect) open(ctx context.Context, document []byte) (Payload, string, err
 	if err != nil {
 		return Payload{}, "", err
 	}
-	key, err := x.key(ctx, h.Kid)
+	key, err := find(h.Kid)
 	if err != nil {
 		return Payload{}, "", err
 	}
@@ -108,7 +118,6 @@ func (x Expect) open(ctx context.Context, document []byte) (Payload, string, err
 	if err != nil {
 		return Payload{}, "", err
 	}
-	now := x.Now.Unix()
 	switch {
 	case p.Issuer != x.Issuer:
 		err = WrongIssuer
@@ -118,15 +127,23 @@ func (x Expect) open(ctx context.Context, document []byte) (Payload, string, err
 		err = WrongPerson
 	case p.Name != x.Name:
 		err = WrongName
-	case p.IssuedAt > now+ahead:
-		err = FromTheFuture
-	case p.Expires <= now:
-		err = Expired
 	}
 	if err != nil {
 		return Payload{}, "", err
 	}
 	return p, h.Kid, nil
+}
+
+// checkTimes takes the clock and the latest iat that a device took, or 0. The latest one never counts for more than
+// itself: with a minute added to it, false documents could carry it forward step by step.
+func (p Payload) checkTimes(now, latest int64) error {
+	switch {
+	case p.IssuedAt > max(now+ahead, latest):
+		return FromTheFuture
+	case p.Expires <= max(now, latest):
+		return Expired
+	}
+	return nil
 }
 
 func (x Expect) key(ctx context.Context, kid string) (*ecdsa.PublicKey, error) {

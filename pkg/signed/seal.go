@@ -52,6 +52,16 @@ type members struct {
 	Exp   *int64  `json:"exp"`
 }
 
+func checkType(typ string) error {
+	switch typ {
+	case "":
+		return errors.New("signed: the type is empty")
+	case statementType:
+		return errors.New("signed: the type " + statementType + " is for epoch statements")
+	}
+	return nil
+}
+
 func (p Payload) check() error {
 	switch {
 	case p.Issuer == "" || p.Tenant == "" || p.Name == "":
@@ -69,6 +79,9 @@ func (p Payload) check() error {
 // Seal signs a payload. typ is the product's name for this kind of document, and kid the thumbprint of the key. The
 // body is kept byte for byte.
 func Seal(typ string, p Payload, key *ecdsa.PrivateKey, kid string) ([]byte, error) {
+	if err := checkType(typ); err != nil {
+		return nil, err
+	}
 	if err := p.check(); err != nil {
 		return nil, err
 	}

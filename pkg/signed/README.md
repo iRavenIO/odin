@@ -6,6 +6,10 @@ Documents that a product signs for a client, and that a client or another servic
 |---|---|
 | `seal.go` | `Payload`, `Seal` |
 | `open.go` | `Open`, `Expect`, `ForPerson`, `NoPerson`, `Cluster` |
+| `device.go` | `Device`, `Rule`, `NoRule`, `Held` |
+| `mark.go` | `Marks`, `FileMarks`, `ForgetMark`: what a device remembers |
+| `statement.go` | `MakeStatement`: which key an epoch has, and why it began |
+| `chain.go` | `ReadEpochs`, and the walk from one epoch to the newest |
 | `head.go` | `ReadHead`: the epoch, the `seq` and the live key that a product publishes |
 | `keys.go` | `KeySets`: the published keys of issuers; `JWK`, `Thumbprint` |
 | `etag.go` | `ETag`, `NotModified`, for the route that serves a document |
@@ -34,6 +38,20 @@ if errors.Is(err, signed.Stale) || errors.Is(err, signed.KeyUnknown) {
 }
 ```
 
+A program on a device:
+
+```go
+marks, err := signed.NewFileMarks(folder)
+if err != nil {
+	return err
+}
+x := signed.Expect{Type: "thing-current+jws", Issuer: base + "/thing", Tenant: tenant, Person: signed.ForPerson(user),
+	Name: "main", Now: time.Now(), Keys: keys.Key, OnDevice: &signed.Device{Marks: marks,
+		Epochs: signed.ReadEpochs(nil), Rule: signed.NoRule, ClockJumped: tellTheUser}}
+p, err := signed.Open(ctx, document, x) // a new document
+h, err := signed.Held(ctx, x)           // without a network: the last one, and since when it is expired
+```
+
 ## The document
 
 A JWS in the flattened JSON form (RFC 7515 section 7.2.2). The protected header has `alg` `ES256`, `kid` and the `typ` that the product names. The `kid` is the JWK thumbprint of the key (RFC 7638, SHA-256, base64url). The payload:
@@ -55,7 +73,61 @@ Each step has its own refusal, and the first that fails ends the check.
 4. The name is the one asked (`signed_wrong_name`). `iat` is at most 60 seconds ahead (`signed_from_the_future`). `exp` is in the future (`signed_expired`).
 5. On a cluster, the epoch, the `seq` and the `kid` are those of the head (`signed_stale`). A head that is absent or cannot be read is `signed_head_missing`.
 
+6. On a device, in place of step 5, the mark and the epochs, as the next two sections say.
+
 The head is a JSON object that the product publishes in the cache: `{"v":1,"epoch":3,"seq":41,"kid":"..."}` and the product's own members.
+
+## The mark of a device
+
+For each issuer, name and person the device keeps the epoch, its public key, the document it took last with its `seq` and `iat`, and the highest `iat` it took in the epoch.
+
+| Refused | Code |
+|---|---|
+| An older epoch than the marked one, or than the newest one when the epochs are read | `signed_older_epoch` |
+| A held document of an epoch that ended with a stolen or lost key or a backup | `signed_epoch_ended` |
+| A lower `seq`; the same `seq` with an older `iat` | `signed_older_seq`, `signed_older_time` |
+| A key that is not the one of the document's epoch, although it is still published | `signed_wrong_epoch_key` |
+| A higher epoch than the issuer publishes | `signed_epoch_unpublished` |
+| What the product's rule refuses. The mark then stays as it was | `signed_refused_by_rule` |
+| Everything, while the mark cannot be read or written, or does not fit its document | `signed_mark_unavailable` |
+
+- **The clock.** When the device's clock is behind the highest `iat` it took, that `iat` is the present moment for the expiry, and `ClockJumped` is told. A new document may be 60 seconds ahead of the clock, or as late as that `iat`, so false documents cannot carry it forward step by step. Nothing of the device's own clock is kept, so a clock that once stood in the future leaves nothing behind.
+- **After the expiry.** `Held` gives the last document of the expected person, checked again, and since when it is expired. Whether it still counts is the product's choice. Only `signed_nothing_held` means that there is none.
+- **The rule** sees the body of the held document and of the new one. The held one is missing when there is none, and after an epoch that began with another reason than `changed`.
+- **What the device learned stays.** When the walk meets an epoch that began with another reason than `changed`, the mark keeps that epoch, also when the new document is refused. The documents of the epochs before it are refused from then on, and `Held` says `signed_epoch_ended`. The document, `seq` and `iat` of the mark stay as they were.
+- `FileMarks` keeps a mark as a file and may be shared by several programs. The file system needs hard links; some app sandboxes and file systems have none. An app with a store of its own implements `Marks`. Its `Save` must compare the revision and write in one step, and the revision must go on after `Forget`, so that a call from before cannot bring a mark back.
+
+## The epochs
+
+An issuer publishes `{"statements":[...]}` at `<issuer>/.well-known/epochs`: a statement for every epoch since the first, in order. A statement is a JWS in the general JSON form (RFC 7515 section 7.2.1) with the `typ` `odin-epoch+jws` and the payload:
+
+```json
+{ "v": 1, "iss": "https://odin.example.com/thing", "tid": "tnt_...", "epoch": 2, "reason": "changed",
+  "at": 1798400000, "kid": "...", "jwk": { }, "previous": "..." }
+```
+
+`jwk` is the public key of the epoch, `kid` its thumbprint, `previous` the `kid` of the key before, or null in the first.
+
+| `reason` | Signed by | The document that a device holds from the epoch before |
+|---|---|---|
+| `first` | the key itself | |
+| `changed` | the new key and the old one | holds until its `exp` |
+| `stolen`, `lost`, `restored` | the new key alone | is worth nothing once the device takes the new epoch |
+
+A document of a higher epoch makes the device read the list and walk from its mark to the newest epoch. Every statement must be of the expected issuer and tenant (`signed_chain_foreign`), be an epoch statement (`signed_chain_wrong_type`) and be signed by its own key (`signed_chain_wrong_signature`). Then each step:
+
+- The numbers rise by one (`signed_chain_gap`), and `previous` names the key of the step before (`signed_chain_wrong_previous`).
+- `changed` is also signed by the key that the device trusted at the step before (`signed_chain_old_key_missing`). The mark holds that key, so the published set need not.
+- For another reason the device trusts the https address of the issuer, as it does for the key set.
+- `restored` may leave a gap in front of it. It then follows the statement in front of it in the list, because the backup can be older than what the device has seen.
+
+A device without a mark takes the newest epoch on the word of the address. A list that cannot be read is `signed_chain_unavailable`, one of another form `signed_chain_malformed`.
+
+## What this does not solve
+
+- Whoever holds the signing key and reaches a device can give it a document with a huge `seq`. The device then refuses every true document of that epoch, and says so, until a new epoch begins.
+- Whoever holds the key and also stands between the device and the issuer can publish epochs of their own. The repair is on the device: `ForgetMark` removes the marks of one issuer and returns a note, which the app must record.
+- Whoever can write the store of the marks can remove a mark, or put a key and a document of their own there, which `Held` then gives. An app that needs more brings a store that is protected.
 
 ## Depends on
 
@@ -64,6 +136,7 @@ The standard library only, so that a program on a device can use it. A test hold
 ## Rules
 
 - The issuer, the tenant, the person, the name and the type come from the place's own settings and from the caller's credential, never from the document.
+- An error can hold a second code inside, such as `signed_wrong_tenant` inside `signed_mark_unavailable`. The outer one, which `errors.As` finds, is the refusal.
 - Nothing that is left out passes: `Open` returns an error for an empty expectation, for a way that is missing, and for a person that is neither named nor declined with `NoPerson`. With `NoPerson` a document that names a person is refused.
 - Keys are read at `<issuer>/.well-known/jwks.json`, over https, or over http from this machine only. A redirect is not followed. The set of each issuer is kept apart, and a key counts only under its own thumbprint.
 - A set is read again after an hour and for an unknown `kid`, at most every 10 seconds. So a new key can be unknown for that long. The next read begins after 50 minutes, beside the calls. While the issuer is away the keys that were read stay in use. For an hour after a read that failed, no call for one of them waits for the next read.
@@ -75,7 +148,7 @@ The standard library only, so that a program on a device can use it. A test hold
 
 ```sh
 go test ./pkg/signed
-go test ./pkg/signed -run TestOpen_EachStep -update # writes testdata anew, with new keys
+go test ./pkg/signed -run 'TestOpen_EachStep|TestDevice_Stories$' -update # writes testdata anew, with new keys
 ```
 
-A library in another language reads `testdata/cases.json`: the key sets, and for each file what is expected, the time, the head and the refusal, or the body when it opens. `person` is null where a document for nobody is expected.
+A library in another language reads `testdata/cases.json`: the key sets, and for each file what is expected, the time, the head and the refusal, or the body when it opens. `person` is null where a document for nobody is expected. `testdata/device.json` has stories of a device: what the issuer publishes at each step, what the device does, and what comes of it.

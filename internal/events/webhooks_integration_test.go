@@ -25,6 +25,7 @@ import (
 
 	odin "github.com/iRavenIO/odin"
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/cache"
@@ -410,16 +411,18 @@ func TestDisable_After3Days_RaisesAlert(t *testing.T) {
 	require.Zero(t, r.read(w.ID).FailingSince)
 }
 
-func TestDisable_AlertNotSent_TriedAgain(t *testing.T) {
+func TestDisable_QueueAway_TheAlertWaits(t *testing.T) {
 	r, to := newHooks(t), newReceiver(t)
 	w := r.create(to.url, "", "heimdall.")
 	require.NoError(t, r.hooks.Store.WebhookFailed(context.Background(), w.ID))
 	r.clock.Add(73 * time.Hour)
 	r.queue.SetDown(true)
-	require.Error(t, r.hooks.DisableFailing(context.Background()))
-	require.True(t, r.read(w.ID).Enabled)
-	r.queue.SetDown(false)
 	require.NoError(t, r.hooks.DisableFailing(context.Background()))
+	require.False(t, r.read(w.ID).Enabled)
+	require.Empty(t, r.queue.Sent("odin.odin.alert.raised"))
+	r.queue.SetDown(false)
+	require.NoError(t, outbox.Flush(context.Background(), r.hooks.Store, r.queue))
+	require.Len(t, r.queue.Sent("odin.odin.webhook.disabled"), 1)
 	require.Len(t, r.queue.Sent("odin.odin.alert.raised"), 1)
 }
 

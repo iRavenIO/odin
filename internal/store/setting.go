@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/queue"
 	"github.com/iRavenIO/odin/pkg/rq"
 )
 
@@ -49,8 +50,9 @@ func conflict(r Row) error {
 	return errs.New("version_conflict", map[string]any{"version": r.Version})
 }
 
-// Put writes a value over the version the caller read; 0 says there was none. It is safe to send twice.
-func (s *Store) Put(ctx context.Context, name, value, by string, ifVersion int64) (Row, error) {
+// Put writes a value over the version the caller read; 0 says there was none. It is safe to send twice. The events are
+// kept if the row changed, and wait for Release: other services read a setting from its entry in the cache.
+func (s *Store) Put(ctx context.Context, name, value, by string, ifVersion int64, events ...queue.Message) (Row, error) {
 	now := s.Clock.Now().UnixMilli()
 	stmt := rq.Stmt{SQL: "INSERT INTO odin_setting (tenant_id, name, value, version, updated_by, updated_at, created_at) " +
 		"VALUES (?, ?, ?, 1, ?, ?, ?) ON CONFLICT(name) DO NOTHING", Args: []any{s.Tenant, name, value, by, now, now}}
@@ -58,7 +60,11 @@ func (s *Store) Put(ctx context.Context, name, value, by string, ifVersion int64
 		stmt = rq.Stmt{SQL: "UPDATE odin_setting SET value = ?, version = version + 1, updated_by = ?, updated_at = ? " +
 			"WHERE name = ? AND tenant_id = ? AND version = ?", Args: []any{value, by, now, name, s.Tenant, ifVersion}}
 	}
-	res, err := s.DB.Exec(ctx, stmt)
+	stmts, err := s.held(stmt, events, EventHeld)
+	if err != nil {
+		return Row{}, err
+	}
+	res, err := s.DB.Exec(ctx, stmts...)
 	if err != nil {
 		return Row{}, err
 	}
@@ -74,9 +80,13 @@ func (s *Store) Put(ctx context.Context, name, value, by string, ifVersion int64
 }
 
 // Delete removes the value of the version the caller read. A value that is not there is success.
-func (s *Store) Delete(ctx context.Context, name string, ifVersion int64) error {
-	res, err := s.DB.Exec(ctx, rq.Stmt{SQL: "DELETE FROM odin_setting WHERE name = ? AND tenant_id = ? AND version = ?",
-		Args: []any{name, s.Tenant, ifVersion}})
+func (s *Store) Delete(ctx context.Context, name string, ifVersion int64, events ...queue.Message) error {
+	stmts, err := s.held(rq.Stmt{SQL: "DELETE FROM odin_setting WHERE name = ? AND tenant_id = ? AND version = ?",
+		Args: []any{name, s.Tenant, ifVersion}}, events, EventHeld)
+	if err != nil {
+		return err
+	}
+	res, err := s.DB.Exec(ctx, stmts...)
 	if err != nil || res[0].RowsAffected != 0 {
 		return err
 	}
@@ -98,7 +108,7 @@ var ErrChanged = errors.New("store: a setting was changed since it was read")
 
 // PutAll writes several values in one transaction: all of them, or none. The first statement fails the
 // transaction when any row is not at its IfVersion, by writing a row without a value.
-func (s *Store) PutAll(ctx context.Context, writes []Write, by string) error {
+func (s *Store) PutAll(ctx context.Context, writes []Write, by string, events ...queue.Message) error {
 	now := s.Clock.Now().UnixMilli()
 	var marks []string
 	args := []any{s.Tenant, s.Tenant}
@@ -119,7 +129,11 @@ func (s *Store) PutAll(ctx context.Context, writes []Write, by string) error {
 			"updated_by = excluded.updated_by, updated_at = excluded.updated_at WHERE tenant_id = excluded.tenant_id",
 			Args: []any{s.Tenant, w.Name, w.Value, by, now, now}})
 	}
-	_, err := s.DB.Exec(ctx, stmts...)
+	last, err := s.held(stmts[len(stmts)-1], events, EventHeld)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(ctx, append(stmts[:len(stmts)-1], last...)...)
 	if !rq.IsConstraint(err) {
 		return err
 	}

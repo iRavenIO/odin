@@ -133,6 +133,9 @@ func (c *Conn) send(ctx context.Context, subject string, m Message) error {
 	defer cancel()
 	// The message's id is what the queue knows a repeat by, so a second try here is not a second message.
 	if _, err := c.js.Publish(ctx, subject, b, jetstream.WithMsgID(m.ID)); err != nil {
+		if errors.Is(err, nats.ErrMaxPayload) {
+			return &tooLarge{unavailable()}
+		}
 		return unavailable()
 	}
 	return nil

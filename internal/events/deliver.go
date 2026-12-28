@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -66,6 +65,7 @@ var retryWaits = []time.Duration{time.Minute, 5 * time.Minute, 30 * time.Minute,
 type Publisher interface {
 	Publish(ctx context.Context, subject string, actor queue.Actor, data any) error
 	PublishAs(ctx context.Context, subject, id string, actor queue.Actor, data any) error
+	Send(ctx context.Context, m queue.Message) error
 }
 
 // Allow is the one setting the webhooks read. *settings.Set is one.
@@ -569,25 +569,23 @@ func (h *Hooks) test(w http.ResponseWriter, r *http.Request) error {
 		"duration_ms": told(r.Context(), e, took.Milliseconds())})
 }
 
-// switchOff switches an endpoint off, and raises the alert that says so. If that cannot be said, the endpoint
-// stays on, so that a later round says it.
+// switchOff switches an endpoint off, and writes the alert that says so with it.
 func (h *Hooks) switchOff(ctx context.Context, id string) error {
-	mine, err := h.Store.SwitchWebhook(ctx, id, false)
+	data := map[string]string{"webhook": id}
+	told, err := h.Store.Event(disabledEvent, queue.Actor{}, data)
+	if err != nil {
+		return err
+	}
+	alert, err := h.Store.Event("odin.odin.alert.raised", queue.Actor{},
+		map[string]any{"key": disabledAlert, "severity": "warning", "data": data})
+	if err != nil {
+		return err
+	}
+	mine, err := h.Store.SwitchWebhook(ctx, id, false, told, alert)
 	if err != nil || !mine {
 		return err
 	}
-	data := map[string]string{"webhook": id}
-	err = h.Queue.Publish(ctx, disabledEvent, queue.Actor{}, data)
-	if err == nil {
-		err = h.Queue.Publish(ctx, "odin.odin.alert.raised", queue.Actor{},
-			map[string]any{"key": disabledAlert, "severity": "warning", "data": maps.Clone(data)})
-	}
-	if err != nil {
-		if _, back := h.Store.SwitchWebhook(ctx, id, true); back != nil {
-			logx.Event(ctx, "webhook.not_announced", logx.ID(id), logx.ErrorKind("queue"))
-		}
-		return err
-	}
+	h.tell(ctx, id)
 	h.forget(ctx, id)
 	return nil
 }

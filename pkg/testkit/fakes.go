@@ -236,12 +236,21 @@ func (f *FakeQueue) Publish(_ context.Context, subject string, actor queue.Actor
 	if err != nil {
 		return err
 	}
+	return f.keep(subject, m)
+}
+
+// Send keeps a message that was made before. A second one with its id is the same message.
+func (f *FakeQueue) Send(_ context.Context, m queue.Message) error { return f.keep("odin."+m.Type, m) }
+
+func (f *FakeQueue) keep(subject string, m queue.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.down {
 		return errs.New("queue_unavailable")
 	}
-	f.sent = append(f.sent, Sent{subject, m})
+	if !slices.ContainsFunc(f.sent, func(s Sent) bool { return s.Message.ID == m.ID }) {
+		f.sent = append(f.sent, Sent{subject, m})
+	}
 	return nil
 }
 

@@ -30,7 +30,8 @@ go test -run OpenAPI ./internal/config
 
 - Only the owner learns why the test of a resource failed. Anybody else gets the cause `failed`, also in `last_test`, after `resources.Tester.Bound`.
 - A secret is never answered and never put into an event.
-- When the old or the new value of a setting holds an email address, `odin.odin.setting.changed` leaves both out and says `left_out: true` (`leftout.go`). A message never holds an email address. The record of events then shows who changed the setting and when, not the value.
+- An event is written into the database with its change and then sent. While the queue is away it waits there, and the write succeeds. The event of the installation's state is sent directly: whoever brought the state about does it again.
+- When the old or the new value of a setting holds an email address, `odin.odin.setting.changed` leaves both out and says `left_out: true` (`leftout.go`). It does the same when both together are larger than 128 KB. A message never holds an email address. The record of events then shows who changed the setting and when, not the value.
 - Every route but those of the documents is open while the installation is not finished, because the installer needs them.
 - A version of a document only rises, also when the document is emptied, and `document_unknown` keeps its name and meaning: an app takes "there are no rules" from a `204` or from this code.
 - The content of a document is in no event, no log and no error.

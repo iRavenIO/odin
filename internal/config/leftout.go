@@ -15,10 +15,15 @@ var addresses = func() detect.Detector {
 	return d
 }()
 
+// mostAnnounced is the most bytes of both values in an event. A message can be six times as long, since JSON writes a
+// character such as < with six, and the queue takes 1 MB.
+const mostAnnounced = 128 << 10
+
 // announced is a change as the event tells it. A message never holds an email address, and
-// the record of events keeps the message: when either value holds one, both are left out.
+// the record of events keeps the message: when either value holds one, both are left out. So are values that would
+// make the message larger than the queue takes.
 func announced(c Change) Change {
-	if holdsAddress(c.Old) || holdsAddress(c.New) {
+	if len(c.Old)+len(c.New) > mostAnnounced || holdsAddress(c.Old) || holdsAddress(c.New) {
 		c.Old, c.New, c.LeftOut = nil, nil, true
 	}
 	return c

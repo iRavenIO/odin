@@ -7,11 +7,13 @@ package config_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/iRavenIO/odin/internal/config"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/cache"
@@ -110,12 +112,18 @@ func TestFailure_QueueDown_TheWriteStands(t *testing.T) {
 
 	ok(t, w.put(t, w.admin, timeout, "700", 0))
 	require.Contains(t, w.published(t), "700", "the reading every 60 seconds then finds it")
-	require.Empty(t, w.events(t), "nothing was announced")
+	require.Empty(t, w.events(t), "the news waits in the database")
 
 	way.Up()
 	require.Eventually(t, func() bool { return q.Ping(context.Background()) == nil }, time.Minute, 20*time.Millisecond)
 	ok(t, w.put(t, w.admin, timeout, "800", 1))
-	require.NotEmpty(t, w.events(t))
+	var versions []int64
+	for _, m := range w.events(t) {
+		var c config.Change
+		require.NoError(t, json.Unmarshal(m.Data, &c))
+		versions = append(versions, c.Version)
+	}
+	require.Equal(t, []int64{1, 2}, versions, "both, in their order")
 }
 
 func TestFailure_MailNotSetUp_ThePanelSaysSo(t *testing.T) {

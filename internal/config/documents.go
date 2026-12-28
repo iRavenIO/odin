@@ -19,8 +19,6 @@ import (
 	"github.com/iRavenIO/odin/pkg/credential"
 	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/httpx"
-	"github.com/iRavenIO/odin/pkg/logx"
-	"github.com/iRavenIO/odin/pkg/queue"
 )
 
 // DocumentChanged is the subject that tells of a write of a document. It never has the content.
@@ -202,19 +200,19 @@ func (s *Service) writeDocument(w http.ResponseWriter, r *http.Request, fill fun
 	if err := fill(&d); err != nil {
 		return err
 	}
-	c := credential.From(r.Context())
+	by := who(r.Context())
+	event, err := s.Store.Event(DocumentChanged, by, DocumentChange{Name: d.Name, Version: store.NextVersion(read[0], above), Empty: d.Empty})
+	if err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), finishWrite)
 	defer cancel()
-	now, wrote, err := s.Store.PutDocument(ctx, d, c.User, read[0], above)
+	now, wrote, err := s.Store.PutDocument(ctx, d, by.ID, read[0], above, event)
 	if err != nil {
 		return err
 	}
 	if wrote {
-		change := DocumentChange{Name: now.Name, Version: now.Version, Empty: now.Empty}
-		if err := s.Queue.Publish(ctx, DocumentChanged, queue.Actor{Kind: string(c.Kind), ID: c.User}, change); err != nil {
-			// The write stands, so the answer is not an error. The record of events misses this change.
-			logx.Event(ctx, "documents.change_not_announced", logx.ErrorKind("queue"))
-		}
+		s.tell(ctx, nil)
 	}
 	w.Header().Set("ETag", etag(now.Version))
 	return httpx.JSON(w, http.StatusOK, describe(named, now))

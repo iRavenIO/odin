@@ -7,7 +7,7 @@ The messages between products, over NATS JetStream. Delivery is at least once.
 | `queue.go` | `Open`, `Publish`, `Consume` |
 | `streams.go` | The streams, their sizes, and `EnsureStreams` |
 | `batch.go` | `ConsumeBatch`, `Delivery.Refuse`, `Delivery.Later` and `Waiting`; a `Delivery` carries `Sequence`, its place in the stream, and `Arrived`, when the queue took it: the queue's own time, the same at each delivery |
-| `each.go` | `ConsumeEach`: several messages at once, each acknowledged by itself; `PublishAs`: an id of the caller's own |
+| `each.go` | `ConsumeEach`: several messages at once, each acknowledged by itself; `PublishAs`: an id of the caller's own; `Send`: a message of `Envelope` that was kept elsewhere first, with its id and time |
 | `follow.go` | `Follow`: every copy gets each message |
 | `plain.go` | Messages that no stream keeps, on `odin.live.*` |
 

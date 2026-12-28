@@ -534,16 +534,17 @@ func (s *Service) putResource(w http.ResponseWriter, r *http.Request) error {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), finishWrite)
 	defer cancel()
-	changes, err := s.save(ctx, t, notes, credential.From(r.Context()).User)
+	events, err := s.save(ctx, t, notes, who(r.Context()))
 	if err != nil {
 		return err
 	}
-	return s.answerResource(ctx, w, t, changes)
+	return s.answerResource(ctx, w, t, events)
 }
 
-// save writes the fields that are not locked, all of them or none, and tells what changed. When nothing differs
-// nothing is written, so that a request that is sent twice has the effect of once.
-func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by string) ([]Change, error) {
+// save writes the fields that are not locked, all of them or none, with an event for every field that changed, as a
+// write of a setting has, and one for the resource. When nothing differs nothing is written, so that a request that is
+// sent twice has the effect of once. It answers the events.
+func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by queue.Actor) ([]queue.Message, error) {
 	if v, ok := notes[conditionalName].(bool); ok && !t.fields[conditionalName].Locked {
 		t.sent[conditionalName] = json.RawMessage("false")
 		if v {
@@ -556,8 +557,8 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by s
 	}
 	slices.Sort(names)
 	var (
-		writes  []store.Write
-		changes []Change
+		writes []store.Write
+		events []queue.Message
 	)
 	for _, field := range names {
 		e := t.fields[field]
@@ -569,7 +570,6 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by s
 			change := Change{Name: e.Def.Name, Version: w.IfVersion + 1, Old: e.Value, New: value}
 			w.Value = string(value)
 			if e.Def.Type == "secret" {
-				change.Old, change.New = nil, nil
 				if written {
 					held, err := s.Publisher.OpenSecret(ctx, e.Def.Name, row.Value)
 					if err != nil && !errors.Is(err, sealer.ErrOpen) {
@@ -585,17 +585,26 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by s
 				w.Value = sealed
 			}
 			if !same {
-				changes = append(changes, change)
+				event, err := s.changed(e.Def, by, change)
+				if err != nil {
+					return nil, err
+				}
+				events = append(events, event)
 			}
 		}
 		writes = append(writes, w)
 	}
-	if len(changes) == 0 {
+	if len(events) == 0 {
 		return nil, nil
+	}
+	event, err := s.Store.Event(ResourceChanged, by, map[string]string{"resource": t.name})
+	if err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	err := s.Store.PutAll(ctx, writes, by)
+	events = append(events, event)
+	err = s.Store.PutAll(ctx, writes, by.ID, events...)
 	if errors.Is(err, store.ErrChanged) {
 		rows, again := s.Store.Values(ctx)
 		if again != nil {
@@ -607,31 +616,15 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by s
 		}
 		return nil, errs.New("version_conflict", map[string]any{"version": highest})
 	}
-	return changes, err
+	return events, err
 }
 
-// tellResource sends the events of a saved resource. The write stands, so a queue that is away is no error.
-func (s *Service) tellResource(ctx context.Context, name string, changes []Change, actor queue.Actor) {
-	if len(changes) == 0 {
-		return
-	}
-	var err error
-	for _, change := range changes {
-		err = errors.Join(err, s.Queue.Publish(ctx, Changed, actor, announced(change)))
-	}
-	if errors.Join(err, s.Queue.Publish(ctx, ResourceChanged, actor, map[string]string{"resource": name})) != nil {
-		logx.Event(ctx, "resources.change_not_announced", logx.ErrorKind("queue"))
-	}
-}
-
-// answerResource publishes the entries that hold the resource and then, if something changed, the events: one for
-// every field, as a write of a setting does, and one for the resource.
-func (s *Service) answerResource(ctx context.Context, w http.ResponseWriter, t *trial, changes []Change) error {
+// answerResource publishes the entries that hold the resource and then sends the events, if something changed.
+func (s *Service) answerResource(ctx context.Context, w http.ResponseWriter, t *trial, events []queue.Message) error {
 	s.mu.Lock()
 	published := s.republish(ctx, domain.Def{Name: full(t.name, ""), Product: "odin"})
 	s.mu.Unlock()
-	c := credential.From(ctx)
-	s.tellResource(ctx, t.name, changes, queue.Actor{Kind: string(c.Kind), ID: c.User})
+	s.tell(ctx, events)
 	if published != nil {
 		return published
 	}

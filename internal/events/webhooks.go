@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/credential"
@@ -155,15 +156,20 @@ func (h *Hooks) secret(ctx context.Context, id string) (plain, sealed string, er
 	return plain, sealed, err
 }
 
-// announce says that an endpoint changed. The change is made whether or not the queue takes the message.
-func (h *Hooks) announce(ctx context.Context, id string) {
+// changed is the event of an endpoint that changed.
+func (h *Hooks) changed(ctx context.Context, id string) (queue.Message, error) {
 	c := credential.From(ctx)
 	actor := queue.Actor{}
 	if c.Kind == credential.User {
 		actor = queue.Actor{Kind: c.Kind, ID: c.User}
 	}
-	if err := h.Queue.Publish(ctx, changedEvent, actor, map[string]string{"webhook": id}); err != nil {
-		logx.Event(ctx, "webhook.not_announced", logx.ID(id), logx.ErrorKind("queue"))
+	return h.Store.Event(changedEvent, actor, map[string]string{"webhook": id})
+}
+
+// tell sends the events that were written with a change. They wait in the database while the queue is away.
+func (h *Hooks) tell(ctx context.Context, id string) {
+	if err := outbox.Flush(ctx, h.Store, h.Queue); err != nil {
+		logx.Event(ctx, "events.waiting", logx.ID(id), logx.ErrorKind("queue"))
 	}
 }
 
@@ -188,12 +194,16 @@ func (h *Hooks) create(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	row, err := h.Store.AddWebhook(r.Context(), store.Webhook{ID: id, URL: in.URL, SecretSealed: sealed, Types: asked,
-		CreatedBy: credential.From(r.Context()).User, MayReachInside: inside}, domain.MaxWebhooks)
+	event, err := h.changed(r.Context(), id)
 	if err != nil {
 		return err
 	}
-	h.announce(r.Context(), id)
+	row, err := h.Store.AddWebhook(r.Context(), store.Webhook{ID: id, URL: in.URL, SecretSealed: sealed, Types: asked,
+		CreatedBy: credential.From(r.Context()).User, MayReachInside: inside}, domain.MaxWebhooks, event)
+	if err != nil {
+		return err
+	}
+	h.tell(r.Context(), id)
 	out := shown(row)
 	out.Secret = plain
 	w.Header().Set("Cache-Control", "no-store")
@@ -244,20 +254,28 @@ func (h *Hooks) change(w http.ResponseWriter, r *http.Request) error {
 		}
 		row.Enabled = *in.Enabled
 	}
-	row, err = h.Store.PutWebhook(r.Context(), row, in.Version)
+	event, err := h.changed(r.Context(), row.ID)
+	if err != nil {
+		return err
+	}
+	row, err = h.Store.PutWebhook(r.Context(), row, in.Version, event)
 	if err != nil {
 		return err
 	}
 	if !row.Enabled {
 		h.forget(r.Context(), row.ID)
 	}
-	h.announce(r.Context(), row.ID)
+	h.tell(r.Context(), row.ID)
 	return httpx.JSON(w, http.StatusOK, shown(row))
 }
 
 func (h *Hooks) delete(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
-	found, err := h.Store.DeleteWebhook(r.Context(), id)
+	event, err := h.changed(r.Context(), id)
+	if err != nil {
+		return err
+	}
+	found, err := h.Store.DeleteWebhook(r.Context(), id, event)
 	if err != nil {
 		return err
 	}
@@ -266,7 +284,7 @@ func (h *Hooks) delete(w http.ResponseWriter, r *http.Request) error {
 	}
 	h.forget(r.Context(), id)
 	h.remove(r.Context(), id)
-	h.announce(r.Context(), id)
+	h.tell(r.Context(), id)
 	return httpx.NoContent(w)
 }
 
@@ -279,10 +297,14 @@ func (h *Hooks) newSecret(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if _, err := h.Store.SetWebhookSecret(r.Context(), row.ID, sealed); err != nil {
+	event, err := h.changed(r.Context(), row.ID)
+	if err != nil {
 		return err
 	}
-	h.announce(r.Context(), row.ID)
+	if _, err := h.Store.SetWebhookSecret(r.Context(), row.ID, sealed, event); err != nil {
+		return err
+	}
+	h.tell(r.Context(), row.ID)
 	w.Header().Set("Cache-Control", "no-store")
 	return httpx.JSON(w, http.StatusOK, map[string]string{"secret": plain})
 }

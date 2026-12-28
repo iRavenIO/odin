@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/resources"
 	"github.com/iRavenIO/odin/internal/store"
@@ -38,6 +39,12 @@ var (
 	types       = []string{"bool", "number", "text", "list", "map", "secret"}
 )
 
+// Queue is the queue as the config service uses it. A *queue.Conn is one.
+type Queue interface {
+	queue.Publisher
+	outbox.Sender
+}
+
 // Service holds what the config service works with.
 type Service struct {
 	progress progress
@@ -45,7 +52,7 @@ type Service struct {
 	Store     *store.Store
 	Publisher *publish.Publisher
 	Cache     cache.Client
-	Queue     queue.Publisher
+	Queue     Queue
 	// Tests runs the tests of the resources.
 	Tests *resources.Tester
 	// Documents are the documents that the deployment names.

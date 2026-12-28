@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/queue"
 	"github.com/iRavenIO/odin/pkg/rq"
 )
 
@@ -69,16 +70,20 @@ func (s *Store) Webhook(ctx context.Context, id string) (Webhook, error) {
 
 // AddWebhook writes a new endpoint if there are fewer than most. One statement counts and writes, so that two
 // requests at once cannot both take the last place.
-func (s *Store) AddWebhook(ctx context.Context, w Webhook, most int) (Webhook, error) {
+func (s *Store) AddWebhook(ctx context.Context, w Webhook, most int, events ...queue.Message) (Webhook, error) {
 	types, err := json.Marshal(w.Types)
 	if err != nil {
 		return Webhook{}, err
 	}
 	now := s.Clock.Now().UnixMilli()
-	if _, err := s.DB.Exec(ctx, rq.Stmt{SQL: "INSERT INTO odin_webhook (tenant_id, id, url, secret_sealed, types, " +
+	stmts, err := s.with(rq.Stmt{SQL: "INSERT INTO odin_webhook (tenant_id, id, url, secret_sealed, types, " +
 		"enabled, version, created_by, created_at, updated_at, may_reach_inside) SELECT ?, ?, ?, ?, ?, 1, 1, ?, ?, ?, ? " +
 		"WHERE (SELECT COUNT(*) FROM odin_webhook WHERE tenant_id = ?) < ? ON CONFLICT(id) DO NOTHING",
-		Args: []any{s.Tenant, w.ID, w.URL, w.SecretSealed, string(types), w.CreatedBy, now, now, w.MayReachInside, s.Tenant, most}}); err != nil {
+		Args: []any{s.Tenant, w.ID, w.URL, w.SecretSealed, string(types), w.CreatedBy, now, now, w.MayReachInside, s.Tenant, most}}, events)
+	if err != nil {
+		return Webhook{}, err
+	}
+	if _, err := s.DB.Exec(ctx, stmts...); err != nil {
 		return Webhook{}, err
 	}
 	// The row is read back: an earlier try of this write may have made it.
@@ -90,7 +95,7 @@ func (s *Store) AddWebhook(ctx context.Context, w Webhook, most int) (Webhook, e
 }
 
 // PutWebhook writes address, its permission, types, switch, failure and maker over the version the caller read.
-func (s *Store) PutWebhook(ctx context.Context, w Webhook, ifVersion int64) (Webhook, error) {
+func (s *Store) PutWebhook(ctx context.Context, w Webhook, ifVersion int64, events ...queue.Message) (Webhook, error) {
 	types, err := json.Marshal(w.Types)
 	if err != nil {
 		return Webhook{}, err
@@ -103,10 +108,14 @@ func (s *Store) PutWebhook(ctx context.Context, w Webhook, ifVersion int64) (Web
 	if w.Enabled {
 		enabled = 1
 	}
-	res, err := s.DB.Exec(ctx, rq.Stmt{SQL: "UPDATE odin_webhook SET url = ?, types = ?, enabled = ?, failing_since = ?, " +
+	stmts, err := s.with(rq.Stmt{SQL: "UPDATE odin_webhook SET url = ?, types = ?, enabled = ?, failing_since = ?, " +
 		"created_by = ?, may_reach_inside = ?, version = version + 1, updated_at = ? WHERE id = ? AND tenant_id = ? AND version = ?",
 		Args: []any{w.URL, string(types), enabled, failing, w.CreatedBy, w.MayReachInside, s.Clock.Now().UnixMilli(), w.ID,
-			s.Tenant, ifVersion}})
+			s.Tenant, ifVersion}}, events)
+	if err != nil {
+		return Webhook{}, err
+	}
+	res, err := s.DB.Exec(ctx, stmts...)
 	if err != nil {
 		return Webhook{}, err
 	}
@@ -122,7 +131,15 @@ func (s *Store) PutWebhook(ctx context.Context, w Webhook, ifVersion int64) (Web
 }
 
 func (s *Store) changed(ctx context.Context, sql string, args ...any) (bool, error) {
-	res, err := s.DB.Exec(ctx, rq.Stmt{SQL: sql, Args: args})
+	return s.changedWith(ctx, nil, sql, args...)
+}
+
+func (s *Store) changedWith(ctx context.Context, events []queue.Message, sql string, args ...any) (bool, error) {
+	stmts, err := s.with(rq.Stmt{SQL: sql, Args: args}, events)
+	if err != nil {
+		return false, err
+	}
+	res, err := s.DB.Exec(ctx, stmts...)
 	if err != nil {
 		return false, err
 	}
@@ -130,14 +147,14 @@ func (s *Store) changed(ctx context.Context, sql string, args ...any) (bool, err
 }
 
 // SetWebhookSecret replaces the secret.
-func (s *Store) SetWebhookSecret(ctx context.Context, id, sealed string) (bool, error) {
-	return s.changed(ctx, "UPDATE odin_webhook SET secret_sealed = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
+func (s *Store) SetWebhookSecret(ctx context.Context, id, sealed string, events ...queue.Message) (bool, error) {
+	return s.changedWith(ctx, events, "UPDATE odin_webhook SET secret_sealed = ?, updated_at = ? WHERE id = ? AND tenant_id = ?",
 		sealed, s.Clock.Now().UnixMilli(), id, s.Tenant)
 }
 
 // DeleteWebhook removes an endpoint.
-func (s *Store) DeleteWebhook(ctx context.Context, id string) (bool, error) {
-	return s.changed(ctx, "DELETE FROM odin_webhook WHERE id = ? AND tenant_id = ?", id, s.Tenant)
+func (s *Store) DeleteWebhook(ctx context.Context, id string, events ...queue.Message) (bool, error) {
+	return s.changedWith(ctx, events, "DELETE FROM odin_webhook WHERE id = ? AND tenant_id = ?", id, s.Tenant)
 }
 
 // WebhookFailed notes when an endpoint began to fail.
@@ -153,12 +170,12 @@ func (s *Store) WebhookSucceeded(ctx context.Context, id string) error {
 	return err
 }
 
-// SwitchWebhook switches an endpoint off or on, and tells whether this call did it.
-func (s *Store) SwitchWebhook(ctx context.Context, id string, on bool) (bool, error) {
+// SwitchWebhook switches an endpoint off or on, and tells whether this call did it. Only then are the events kept.
+func (s *Store) SwitchWebhook(ctx context.Context, id string, on bool, events ...queue.Message) (bool, error) {
 	to, from := 0, 1
 	if on {
 		to, from = 1, 0
 	}
-	return s.changed(ctx, "UPDATE odin_webhook SET enabled = ?, version = version + 1, updated_at = ? "+
+	return s.changedWith(ctx, events, "UPDATE odin_webhook SET enabled = ?, version = version + 1, updated_at = ? "+
 		"WHERE id = ? AND tenant_id = ? AND enabled = ?", to, s.Clock.Now().UnixMilli(), id, s.Tenant, from)
 }

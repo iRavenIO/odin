@@ -56,7 +56,7 @@ The reckoning:
 - `VOR` carries pointers and never records: 64 MiB is about 260,000 of them, 16 MiB about 65,000.
 - The sum is 6.4 GiB. `RoomNeeded` gives it with the locks: 6,846,152,704 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
 
-The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,712,324,608 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own.
+The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,712,324,608 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own, except those that a newer version has set.
 
 `TRACE` is Saga's and `VOR` is Vör's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all. It never removes one.
 
@@ -68,6 +68,8 @@ Before an installation takes this version:
 The same holds for `odin.forseti.>` and `odin.brokkr.>`: every product of an installation must have a version newer than release 0.6.2 before Forseti or Brokkr publishes.
 
 From the release after 0.6.2 on, `EnsureStreams` leaves a subject of a stream that it does not know, because a newer product added it. So a subject that no product uses any more has to be removed by hand. One case loses such a subject: a `migrate` that dies while it makes a stream anew. Publishing there then fails until the `migrate` of the newer product runs again.
+
+The limits have a number, their form, which `EnsureStreams` writes into the metadata of the stream as `odin-form`. A stream of a higher form was set by a newer product: an older one then leaves its size, its times and its way of keeping messages, and only adds the subjects that it lacks. Whoever changes one of these settings raises `streamsForm`; a test fails otherwise. An installation that goes back to an older version for good keeps the newer limits until somebody changes them by hand. A product built before the forms existed, release 0.6.2 among them, still sets everything to its own.
 
 `EnsureStreams` also changes a stream that is there. The server cannot turn a stream that keeps its messages into a work queue, so it is made anew, and only if no message in it waits for a reader. A subject with no consumer counts as waiting. Otherwise the stream stays as it is, one log event `queue.stream_kept_old_form` says so, `OldForm` names it, and `odin migrate` prints it. Run `migrate` again later. A bound is not lowered below what a stream holds, because the server would remove the oldest messages.
 

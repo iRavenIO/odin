@@ -399,6 +399,105 @@ func TestEnsure_TwoServicesAtOnce(t *testing.T) {
 	}
 }
 
+// versions gives a stream as an older and as a newer version of this package know it.
+func versions(o *own) (older, newer queue.Stream) {
+	older = o.stream("a", 1<<20).InForm(1)
+	newer = older.InForm(2)
+	newer.Subjects = append([]string{"odintest." + o.name + ".added.>"}, older.Subjects...)
+	newer.Kept, newer.MaxBytes, newer.Commands = 2*time.Hour, 2<<20, !older.Commands
+	return older, newer
+}
+
+func isNewer(t *testing.T, o *own, older, newer queue.Stream) {
+	t.Helper()
+	cfg := o.info(newer).Config
+	require.ElementsMatch(t, newer.Subjects, cfg.Subjects)
+	require.Equal(t, newer.Kept, cfg.MaxAge)
+	require.Equal(t, newer.MaxBytes, cfg.MaxBytes)
+	require.Equal(t, newer.Commands, cfg.Retention == jetstream.WorkQueuePolicy)
+	for _, s := range []queue.Stream{older, newer} {
+		fits, err := s.Fits(o.q, t.Context())
+		require.NoError(t, err)
+		require.True(t, fits, "a second run of either changes nothing")
+	}
+}
+
+func TestForms_OldAfterNew(t *testing.T) {
+	o := newOwn(t)
+	older, newer := versions(o)
+	require.NoError(t, o.q.Ensure(t.Context(), newer))
+	require.NoError(t, o.publish(newer, "a", nil))
+	for range 2 {
+		require.NoError(t, o.q.Ensure(t.Context(), older))
+		require.Empty(t, o.q.OldForm())
+		isNewer(t, o, older, newer)
+	}
+	require.EqualValues(t, 1, o.info(newer).State.Msgs)
+}
+
+func TestForms_OldWithASubjectOfItsOwnAfterNew(t *testing.T) {
+	o := newOwn(t)
+	older, newer := versions(o)
+	require.NoError(t, o.q.Ensure(t.Context(), newer))
+	older.Subjects = append([]string{"odintest." + o.name + ".more.>"}, older.Subjects...)
+	require.NoError(t, o.q.Ensure(t.Context(), older))
+	newer.Subjects = append(newer.Subjects, older.Subjects[0])
+	isNewer(t, o, older, newer)
+}
+
+func TestForms_NewAfterOld(t *testing.T) {
+	o := newOwn(t)
+	older, newer := versions(o)
+	require.NoError(t, o.q.Ensure(t.Context(), older))
+	require.NoError(t, o.q.Ensure(t.Context(), newer))
+	require.Empty(t, o.q.OldForm())
+	isNewer(t, o, older, newer)
+}
+
+// The older one makes the stream while the newer one makes it anew.
+func TestForms_TheOlderOneWasFirst(t *testing.T) {
+	o := newOwn(t)
+	older, newer := versions(o)
+	require.NoError(t, o.q.Ensure(t.Context(), older))
+	require.NoError(t, o.q.MakeAnew(t.Context(), newer))
+	isNewer(t, o, older, newer)
+}
+
+func TestForms_BothAtOnce(t *testing.T) {
+	o := newOwn(t)
+	older, newer := versions(o)
+	one, two := o.conn(), o.conn()
+	for round := range 12 {
+		// The stream is not there, or it is there as the older one makes it.
+		if round > 0 {
+			require.NoError(t, o.js.DeleteStream(t.Context(), newer.Name))
+		}
+		if round%2 == 1 {
+			require.NoError(t, o.q.Ensure(t.Context(), older))
+		}
+		var wg sync.WaitGroup
+		var first, second error
+		wg.Go(func() { first = one.Ensure(t.Context(), older) })
+		wg.Go(func() { second = two.Ensure(t.Context(), newer) })
+		wg.Wait()
+		require.NoError(t, errors.Join(first, second), "round %d", round)
+		isNewer(t, o, older, newer)
+	}
+}
+
+// The size of an installation can be changed in both directions, and a newer version can lower a limit.
+func TestForms_ASizeGoesBothWays(t *testing.T) {
+	o := newOwn(t)
+	s := o.stream("a", 1<<20)
+	for _, c := range []queue.Stream{s.InForm(1), s.InForm(1), s.InForm(1), s.InForm(2)} {
+		for _, size := range []int64{2 << 20, 1 << 20} {
+			c.MaxBytes = size
+			require.NoError(t, o.q.Ensure(t.Context(), c))
+			require.Equal(t, size, o.info(s).Config.MaxBytes)
+		}
+	}
+}
+
 func TestWaiting_NoLossSeenInAcknowledging(t *testing.T) {
 	o := newOwn(t)
 	s := o.stream("a", 1<<20)

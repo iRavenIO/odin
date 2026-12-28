@@ -3,8 +3,10 @@ package queue
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -24,7 +26,13 @@ type Stream struct {
 	Commands bool
 	// Product is the one product that reads the stream; empty is a stream every installation has.
 	Product string
+	// form is another form than streamsForm, for the tests.
+	form int
 }
+
+// streamsForm is the number of the settings below. It grows by one with every change of what put or config sets, in
+// either size, so that an older program does not set it back. A new subject or a new stream needs none.
+const streamsForm = 1
 
 // Streams are made, and brought to these settings, by a product's migrate command. The sizes are reckoned in the
 // README of this package.
@@ -41,6 +49,8 @@ var Streams = []Stream{
 }
 
 const (
+	// formKey is where the metadata of a stream names the form of its settings.
+	formKey = "odin-form"
 	// lockBucket holds, for each stream that is being changed, who changes it.
 	lockBucket = "odin_queue_lock"
 	// lockFor ends a lock whose holder died.
@@ -100,7 +110,8 @@ func roomOf(streams []Stream) int64 {
 //
 // The boot setting ODIN_QUEUE_SIZE chooses the bounds of the streams.
 //
-// A subject of a stream that this version does not know stays: a newer product added it.
+// A subject of a stream that this version does not know stays: a newer product added it. A stream whose settings a newer
+// version made keeps them all, and gets only the subjects that it lacks.
 //
 // A stream whose way of keeping messages the server cannot change is made anew, but only if no message in it
 // waits for a reader. Otherwise it stays as it is, one log event says so and OldForm names it.
@@ -152,8 +163,35 @@ func (s Stream) config() jetstream.StreamConfig {
 
 // put sets what a server lets a stream change.
 func (s Stream) put(cfg *jetstream.StreamConfig) {
-	cfg.Subjects, cfg.MaxAge, cfg.Duplicates = s.listens(cfg.Subjects), s.Kept, min(s.Kept, 2*time.Minute)
+	cfg.Subjects = s.listens(cfg.Subjects)
+	if s.older(*cfg) {
+		return
+	}
+	cfg.MaxAge, cfg.Duplicates = s.Kept, min(s.Kept, 2*time.Minute)
 	cfg.MaxBytes, cfg.Discard = s.MaxBytes, jetstream.DiscardNew
+	cfg.Metadata = maps.Clone(cfg.Metadata)
+	if cfg.Metadata == nil {
+		cfg.Metadata = map[string]string{}
+	}
+	cfg.Metadata[formKey] = strconv.Itoa(s.formNumber())
+}
+
+func (s Stream) formNumber() int {
+	if s.form != 0 {
+		return s.form
+	}
+	return streamsForm
+}
+
+// older tells whether a newer version made the settings of the stream. A stream without a form, or with one that is no
+// number, is from before the forms.
+func (s Stream) older(have jetstream.StreamConfig) bool {
+	n, err := strconv.Atoi(have.Metadata[formKey])
+	return err == nil && n > s.formNumber()
+}
+
+func (s Stream) keepsAsWanted(have jetstream.StreamConfig) bool {
+	return s.older(have) || (have.Retention == jetstream.WorkQueuePolicy) == s.Commands
 }
 
 // listens gives the subjects of the stream when it has some already: those, and what it lacks of its own. The server
@@ -174,7 +212,7 @@ func (s Stream) listens(have []string) []string {
 func (s Stream) fits(have jetstream.StreamConfig) bool {
 	want := have
 	s.put(&want)
-	return (have.Retention == jetstream.WorkQueuePolicy) == s.Commands && slices.Equal(have.Subjects, want.Subjects) &&
+	return s.keepsAsWanted(have) && slices.Equal(have.Subjects, want.Subjects) && have.Metadata[formKey] == want.Metadata[formKey] &&
 		have.MaxAge == want.MaxAge && have.Duplicates == want.Duplicates && have.MaxBytes == want.MaxBytes &&
 		have.Discard == want.Discard
 }
@@ -207,7 +245,7 @@ func (c *Conn) ensureStream(ctx context.Context, s Stream) (bool, error) {
 func (c *Conn) change(ctx context.Context, s Stream) (bool, error) {
 	stream, err := c.js.Stream(ctx, s.Name)
 	if errors.Is(err, jetstream.ErrStreamNotFound) {
-		return false, c.makeAnew(ctx, s)
+		return c.makeAnew(ctx, s)
 	}
 	if err != nil {
 		return false, unavailable()
@@ -219,14 +257,14 @@ func (c *Conn) change(ctx context.Context, s Stream) (bool, error) {
 	want := info.Config
 	s.put(&want)
 	// A server removes the oldest messages of a stream that is over a new bound, whether they wait or not.
-	over := s.MaxBytes > 0 && info.State.Bytes > uint64(s.MaxBytes)
+	over := !s.older(info.Config) && s.MaxBytes > 0 && info.State.Bytes > uint64(s.MaxBytes)
 	if over {
 		want.MaxBytes, want.Discard = info.Config.MaxBytes, info.Config.Discard
 	}
 	if _, err := c.js.UpdateStream(ctx, want); err != nil {
 		return false, refusal(err, s.Name)
 	}
-	if (info.Config.Retention == jetstream.WorkQueuePolicy) == s.Commands {
+	if s.keepsAsWanted(info.Config) {
 		return over, nil
 	}
 	if read, err := drained(ctx, stream); err != nil || !read {
@@ -252,29 +290,17 @@ func (c *Conn) change(ctx context.Context, s Stream) (bool, error) {
 		return false, unavailable()
 	}
 	s.Subjects = want.Subjects
-	return false, c.makeAnew(ctx, s)
+	return c.makeAnew(ctx, s)
 }
 
 // makeAnew makes the stream that is not there. Another copy that found none makes it without the lock, and then it is
-// brought to these settings, so that a subject the other does not know is not lost.
-func (c *Conn) makeAnew(ctx context.Context, s Stream) error {
+// brought to these settings, so that nothing the other does not know is lost.
+func (c *Conn) makeAnew(ctx context.Context, s Stream) (bool, error) {
 	err := c.create(ctx, s)
 	if !errors.Is(err, jetstream.ErrStreamNameAlreadyInUse) {
-		return err
+		return false, err
 	}
-	found, err := c.js.Stream(ctx, s.Name)
-	if err != nil {
-		return unavailable()
-	}
-	want := found.CachedInfo().Config
-	if s.fits(want) {
-		return nil
-	}
-	s.put(&want)
-	if _, err := c.js.UpdateStream(ctx, want); err != nil {
-		return refusal(err, s.Name)
-	}
-	return nil
+	return c.change(ctx, s)
 }
 
 // drained tells whether no message of the stream waits for a reader: each subject that holds one has a consumer

@@ -9,6 +9,12 @@ import (
 
 var Covers = covers
 
+// InForm is the stream as another version of the package knows it.
+func (s Stream) InForm(n int) Stream {
+	s.form = n
+	return s
+}
+
 func (s Stream) Fits(c *Conn, ctx context.Context) (bool, error) {
 	found, err := c.js.Stream(ctx, s.Name)
 	if err != nil {
@@ -19,7 +25,10 @@ func (s Stream) Fits(c *Conn, ctx context.Context) (bool, error) {
 
 func (c *Conn) Ensure(ctx context.Context, streams ...Stream) error { return c.ensure(ctx, streams) }
 
-func (c *Conn) MakeAnew(ctx context.Context, s Stream) error { return c.makeAnew(ctx, s) }
+func (c *Conn) MakeAnew(ctx context.Context, s Stream) error {
+	_, err := c.makeAnew(ctx, s)
+	return err
+}
 
 func (c *Conn) UseLocks(bucket string) { c.locks = bucket }
 

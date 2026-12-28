@@ -2,7 +2,9 @@
 package blob
 
 import (
+	"bytes"
 	"context"
+	"encoding/xml"
 	"errors"
 	"io"
 	"net"
@@ -55,19 +57,60 @@ func Open(cfg Config) (*Store, error) {
 	if cfg.VirtualHost {
 		o.BucketLookup = minio.BucketLookupDNS
 	}
-	if cfg.Dial != nil {
-		t, err := minio.DefaultTransport(o.Secure)
-		if err != nil {
-			return nil, errors.New("blob: the connection cannot be prepared")
-		}
-		t.DialContext, t.Proxy = cfg.Dial, nil
-		o.Transport = t
+	t, err := minio.DefaultTransport(o.Secure)
+	if err != nil {
+		return nil, errors.New("blob: the connection cannot be prepared")
 	}
+	if cfg.Dial != nil {
+		t.DialContext, t.Proxy = cfg.Dial, nil
+	}
+	o.Transport = answers{t}
 	c, err := minio.New(u.Host, o)
 	if err != nil {
 		return nil, errors.New("blob: the settings of the object store are wrong")
 	}
 	return &Store{c, cfg.Bucket, cfg.Tenant + "/" + cfg.Product + "/"}, nil
+}
+
+// answers looks at the answers to a list for one that is an error with the status 200. The client takes it for a list
+// without objects.
+type answers struct{ http.RoundTripper }
+
+type wrongKey struct{}
+
+// wrong is what the answers to one list turned out to be.
+type wrong struct {
+	is   bool
+	code string
+}
+
+func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
+	res, err := a.RoundTripper.RoundTrip(r)
+	w, list := r.Context().Value(wrongKey{}).(*wrong)
+	if err != nil || !list || res.StatusCode != http.StatusOK {
+		return res, err
+	}
+	var read bytes.Buffer
+	d := xml.NewDecoder(io.TeeReader(res.Body, &read))
+	for {
+		t, err := d.Token()
+		if err != nil {
+			break
+		}
+		if first, ok := t.(xml.StartElement); ok {
+			if first.Name.Local == "Error" {
+				var e struct{ Code string }
+				_ = d.DecodeElement(&e, &first)
+				w.is, w.code = true, e.Code
+			}
+			break
+		}
+	}
+	res.Body = struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(&read, res.Body), res.Body}
+	return res, nil
 }
 
 var errKey = errors.New("blob: not a key")
@@ -201,7 +244,11 @@ func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error
 		o.StartAfter = s.prefix + after
 	}
 	var out []Object
-	for i := range s.c.ListObjectsIter(ctx, s.bucket, o) {
+	var w wrong
+	for i := range s.c.ListObjectsIter(context.WithValue(ctx, wrongKey{}, &w), s.bucket, o) {
+		if w.is {
+			break
+		}
 		if i.Err != nil {
 			return nil, fault(i.Err)
 		}
@@ -213,6 +260,9 @@ func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error
 	// The client ends the list without a word when the context ended between two pages.
 	if err := ctx.Err(); err != nil {
 		return nil, fault(err)
+	}
+	if w.is {
+		return nil, fault(minio.ErrorResponse{Code: w.code, StatusCode: http.StatusOK})
 	}
 	return out, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,7 +20,9 @@ func TestOnFinish_OneCopy_Reports_Retries(t *testing.T) {
 	t.Cleanup(func() { Release = old; OnFinish(nil) })
 	c := testkit.Cache(testkit.Clock(time.Now()))
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	// The copies have ended before Release gets its old value again.
+	var copies sync.WaitGroup
+	defer func() { cancel(); copies.Wait() }()
 	entry := func() (e FinishEntry) {
 		raw, _, _ := c.Get(ctx, FinishKey("muninn"))
 		_ = json.Unmarshal([]byte(raw), &e)
@@ -49,7 +52,7 @@ func TestOnFinish_OneCopy_Reports_Retries(t *testing.T) {
 		f := newFinisher(c, "muninn", id)
 		f.settle = 2 * time.Millisecond
 		f.look, f.every, f.retry, f.retryMost = time.Millisecond, time.Millisecond, time.Millisecond, 4*time.Millisecond
-		go f.run(ctx)
+		copies.Go(func() { f.run(ctx) })
 	}
 	require.Eventually(t, func() bool { e := entry(); return e.State == FinishRunning && e.Done == 2 && e.Total == 7 },
 		2*time.Second, time.Millisecond)

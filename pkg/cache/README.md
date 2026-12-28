@@ -5,7 +5,8 @@ The client of the cache (Valkey). It hides the library and works with one server
 | File | What it does |
 |---|---|
 | `rights.go` | `Rights`, what an installation's user may do on a shared server |
-| `cache.go` | `Open`, the interface `Client`, `Key`, `Slot`, `NewScript`, `CheckSlots` |
+| `cache.go` | `Open`, the interface `Client`, `Key`, `Slot`, `NewScript`, `CheckSlots`, `SetIf`, `DelIf` |
+| `ifsame.lua` | The script of `SetIf` and `DelIf` |
 
 ## Use
 
@@ -33,6 +34,7 @@ err = c.Set(ctx, cache.Key("huginn", "model", "m1"), "{}", time.Minute)
 - Keys of one script must share a slot. Build them with `cache.Slot("huginn:usr_1", "spent")`. `Run` refuses others.
 - A fault is `cache_unavailable`. A missing key is not a fault: `Get` answers false.
 - A life of 0 keeps a value until it is deleted.
+- Whoever holds a key for a while changes it with `SetIf` and `DelIf`, which look at the value and write in one step. `Expire` and `Del` would reach the entry of whoever took the key meanwhile.
 
 ## A server that installations share
 
@@ -53,4 +55,4 @@ go test -tags=integration ./pkg/cache
 
 The second needs the development stack. It makes two users in the cache and removes them.
 
-Code that needs a script is tested against the development stack, since `testkit.Cache` does not run scripts.
+Code that needs a script is tested against the development stack, since `testkit.Cache` runs no script but `cache.IfSame`.

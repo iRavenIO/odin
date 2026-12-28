@@ -282,6 +282,131 @@ func TestIdempotency_FailureIsNotKept(t *testing.T) {
 	}
 }
 
+// A service that stops frees nothing. Without a sign of life the key is free after a minute.
+func TestIdempotency_ARequestThatBrokeOff(t *testing.T) {
+	f, n := limits(), 0
+	h := f.Idempotency(0)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if n++; n == 1 {
+			f.cache.SetDown(true)
+		}
+		w.WriteHeader(201)
+	}))
+	call(h, "POST", "/", "", "Idempotency-Key", "k")
+	f.cache.SetDown(false)
+	require.Contains(t, call(h, "POST", "/", "", "Idempotency-Key", "k").Body.String(), "in_progress")
+	f.clock.Add(time.Minute)
+	require.Equal(t, 201, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+	require.Equal(t, 201, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+	require.Equal(t, 2, n)
+}
+
+func TestIdempotency_ALongRequestKeepsItsKey(t *testing.T) {
+	ticks := make(chan time.Time)
+	defer httpx.Ticks(ticks)()
+	f := limits()
+	keys := &renewed{}
+	f.Keys = keys
+	var h http.Handler
+	n := 0
+	h = f.Idempotency(0)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		n++
+		for range 5 {
+			f.clock.Add(45 * time.Second)
+			ticks <- time.Time{}
+			ticks <- time.Time{} // taken only after the first one was done
+		}
+		require.Contains(t, call(h, "POST", "/", "", "Idempotency-Key", "k").Body.String(), "in_progress")
+	}))
+	call(h, "POST", "/", "", "Idempotency-Key", "k")
+	require.Equal(t, 1, n)
+	require.GreaterOrEqual(t, keys.renewed, 9, "the last one may still be on its way")
+	require.Equal(t, 1, keys.kept)
+}
+
+// A run that stood still renews nothing of the one that took its key.
+func TestIdempotency_ARenewalReachesOnlyItsOwnEntry(t *testing.T) {
+	ticks := make(chan time.Time)
+	defer httpx.Ticks(ticks)()
+	f, n := limits(), 0
+	var h http.Handler
+	h = f.Idempotency(0)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if n++; n == 1 {
+			f.clock.Add(time.Minute)
+			require.Equal(t, 202, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+			ticks <- time.Time{}
+			ticks <- time.Time{}
+			f.clock.Add(time.Hour)
+			return
+		}
+		w.WriteHeader(202)
+	}))
+	require.Equal(t, 200, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+	require.Equal(t, 202, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+	require.Equal(t, 2, n)
+}
+
+// A database that fails, or that waits until its time is over, takes nothing from the answer in the cache.
+func TestIdempotency_AnAnswerThatTheDatabaseDoesNotTake(t *testing.T) {
+	f, n := limits(), 0
+	keys := &renewed{hangs: true}
+	f.Keys = keys
+	h := f.Idempotency(0)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { n++; w.WriteHeader(201) }))
+	call(h, "POST", "/", "", "Idempotency-Key", "k")
+	require.Positive(t, keys.time)
+	require.LessOrEqual(t, keys.time, 5*time.Second)
+	require.Equal(t, 201, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+	require.Equal(t, 1, n)
+}
+
+// renewed is a KeyStore that counts.
+type renewed struct {
+	renewed, kept int
+	// hangs has Keep use up its time, which it writes down.
+	hangs bool
+	time  time.Duration
+}
+
+func (k *renewed) Take(context.Context, httpx.RequestKey, time.Duration, time.Duration) (httpx.Claim, *httpx.Answer, error) {
+	return k, nil, nil
+}
+func (k *renewed) Context(ctx context.Context) context.Context { return ctx }
+func (k *renewed) Renew(context.Context, time.Duration) error  { k.renewed++; return nil }
+func (k *renewed) Keep(ctx context.Context, _ httpx.Answer, _ time.Duration) (bool, error) {
+	k.kept++
+	if k.hangs {
+		end, _ := ctx.Deadline()
+		k.time = time.Until(end)
+		<-ctx.Done()
+		return false, ctx.Err()
+	}
+	return true, nil
+}
+func (k *renewed) Free(context.Context) error { return nil }
+func (k *renewed) Made() string               { return "" }
+
+func TestIdempotency_AnAnswerThatIsShownOnce(t *testing.T) {
+	f, status := limits(), 201
+	h := f.IdempotencyOf(httpx.Options(httpx.ShownOnce()))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte("s3cret"))
+	}))
+	require.Equal(t, "s3cret", call(h, "POST", "/", "", "Idempotency-Key", "k").Body.String())
+	again := call(h, "POST", "/", "", "Idempotency-Key", "k")
+	require.Equal(t, 409, again.Code)
+	require.Contains(t, again.Body.String(), "answer_shown_once")
+	keys, err := f.cache.Keys(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+	kept, _, err := f.cache.Get(t.Context(), keys[0])
+	require.NoError(t, err)
+	require.NotContains(t, kept, "s3cret")
+	require.NotContains(t, kept, "czNjcmV0", "nor in base64")
+	require.Contains(t, kept, `"status":409`, "the release before sends the status as it stands")
+	status = 400
+	call(h, "POST", "/", "", "Idempotency-Key", "k2")
+	require.Equal(t, 400, call(h, "POST", "/", "", "Idempotency-Key", "k2").Code, "a refusal holds no secret")
+}
+
 func TestIdempotency_LargeAnswerKeepsStatusAndLocation(t *testing.T) {
 	h := limits().Idempotency(0)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Location", "/x")

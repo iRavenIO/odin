@@ -42,6 +42,34 @@ func cacheRules(t *testing.T, c cache.Client, prefix string, pass func(time.Dura
 	require.NoError(t, err)
 	require.False(t, ok)
 
+	require.NoError(t, c.Set(ctx, k("held"), "mine", time.Minute))
+	for _, one := range []struct {
+		key, was string
+		want     bool
+	}{{"held", "other", false}, {"absent", "", false}, {"held", "mine", true}} {
+		done, err = cache.SetIf(ctx, c, k(one.key), one.was, "new", 200*time.Millisecond)
+		require.NoError(t, err)
+		require.Equal(t, one.want, done, one)
+	}
+	_, ok, err = c.Get(ctx, k("absent"))
+	require.NoError(t, err)
+	require.False(t, ok)
+	pass(300 * time.Millisecond)
+	_, ok, err = c.Get(ctx, k("held"))
+	require.NoError(t, err)
+	require.False(t, ok, "it has the new life")
+	_, err = cache.SetIf(ctx, c, k("held"), "", "new", 0)
+	require.Error(t, err)
+	require.NoError(t, c.Set(ctx, k("held"), "mine", time.Minute))
+	for _, one := range []struct {
+		was  string
+		want bool
+	}{{"other", false}, {"mine", true}, {"mine", false}} {
+		done, err = cache.DelIf(ctx, c, k("held"), one.was)
+		require.NoError(t, err)
+		require.Equal(t, one.want, done, one)
+	}
+
 	require.NoError(t, c.Set(ctx, k("once"), "x", time.Minute))
 	v, ok, err = c.GetDel(ctx, k("once"))
 	require.NoError(t, err)

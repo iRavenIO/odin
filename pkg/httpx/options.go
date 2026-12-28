@@ -9,6 +9,7 @@ import (
 // RouteOptions is what a route may ask for beside its rule.
 type RouteOptions struct {
 	Idempotent        bool
+	ShownOnce         bool
 	OpenDuringInstall bool
 	Cookie            bool
 	OtherOrigins      bool
@@ -32,6 +33,10 @@ func Options(opts ...Option) RouteOptions {
 
 // Idempotent makes the route honour the header Idempotency-Key.
 func Idempotent() Option { return func(o *RouteOptions) { o.Idempotent = true } }
+
+// ShownOnce is for an idempotent route whose answer holds a secret: a good answer is not kept. A repeat is told so, with
+// the id of what was made if the handler named it to once.Made.
+func ShownOnce() Option { return func(o *RouteOptions) { o.ShownOnce = true } }
 
 // OpenDuringInstall leaves the route open while the installation is not set up.
 func OpenDuringInstall() Option { return func(o *RouteOptions) { o.OpenDuringInstall = true } }

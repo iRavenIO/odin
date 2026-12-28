@@ -38,6 +38,11 @@ type Config struct {
 	Tenant string
 	// IDPrefix begins the id of a signing key, "fsk" for example.
 	IDPrefix string
+	// Keep is how long the old key stays published after a planned change: the longest that a document can live.
+	Keep time.Duration
+	// OnEpoch is told of each epoch that Start began, so that the product publishes its event. Start gives its error back,
+	// and may tell it of one epoch again when it is called again with the same request.
+	OnEpoch func(ctx context.Context, began Epoch) error
 }
 
 // Keeper signs a product's documents.
@@ -47,9 +52,10 @@ type Keeper struct {
 
 	mu   sync.Mutex
 	live *opened
-	// tried is when the key was last asked for in vain, and told that the log says so.
-	tried time.Time
-	told  bool
+	// tried is when the key triedKid last did not open, asked for as triedFor, and told that the log says so.
+	tried              time.Time
+	triedFor, triedKid string
+	told               bool
 }
 
 // Open makes the first key if there is none, and opens the live one. The tables must be there. A key that cannot be
@@ -64,6 +70,8 @@ func Open(ctx context.Context, cfg Config) (*Keeper, error) {
 		return nil, errors.New("keeper: the sealer or the clock is missing")
 	case cfg.SealKey == "" || cfg.Issuer == "" || cfg.Tenant == "":
 		return nil, errors.New("keeper: the name of the sealing key, the issuer or the tenant is empty")
+	case cfg.Keep <= 0 || cfg.OnEpoch == nil:
+		return nil, errors.New("keeper: the time that an old key is kept or OnEpoch is missing")
 	case !ids.Valid(cfg.IDPrefix+"_00000000000000000000000000", cfg.IDPrefix):
 		return nil, errors.New("keeper: the prefix of the ids is not lower-case letters")
 	}
@@ -75,7 +83,7 @@ func Open(ctx context.Context, cfg Config) (*Keeper, error) {
 		return nil, err
 	}
 	// The log says why, and a later call tries again.
-	_, _ = k.key(ctx)
+	_, _ = k.key(ctx, "")
 	return k, nil
 }
 
@@ -85,7 +93,7 @@ func (k *Keeper) first(ctx context.Context) error {
 	if there, err := k.anyKey(ctx); err != nil || there {
 		return err
 	}
-	n, err := k.newKey(ctx, signed.Statement{Epoch: 1, Reason: signed.First}, nil)
+	n, err := k.newKey(ctx, signed.Statement{Epoch: 1, Reason: signed.First}, 0, nil)
 	if err != nil {
 		return err
 	}
@@ -116,12 +124,19 @@ type Document struct {
 
 // Sign signs a document with the live key. epoch and seq are the ones that the product read together with what the body
 // is made from. Sign never reads them itself: after a change in between, an old body would get the new seq and pass as
-// the current one.
+// the current one. It fails with ErrBehind while the store is behind the heads, and with ErrHead without a head.
 func (k *Keeper) Sign(ctx context.Context, typ string, d Document, epoch, seq int64) ([]byte, error) {
 	if err := k.knows(d.Name); err != nil {
 		return nil, err
 	}
-	key, err := k.key(ctx)
+	now, err := k.current(ctx, d.Name, epoch, seq)
+	if err != nil {
+		return nil, err
+	}
+	if now.Epoch != epoch {
+		return nil, ErrEpoch
+	}
+	key, err := k.key(ctx, now.Kid)
 	if err != nil {
 		return nil, err
 	}

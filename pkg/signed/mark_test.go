@@ -4,13 +4,15 @@ import (
 	"bufio"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -175,13 +177,17 @@ func TestFileMarks_ADeadProgramHoldsNoLock(t *testing.T) {
 		_, err = f.lock(t.Context())
 		require.NoError(t, err)
 		fmt.Println("held")
-		time.Sleep(time.Hour)
+		_, _ = io.Copy(io.Discard, os.Stdin) // ends when the other program does
+		return
 	}
 	f := newMarks(t)
 	child := exec.Command(os.Args[0], "-test.run=^TestFileMarks_ADeadProgramHoldsNoLock$")
 	child.Env = append(os.Environ(), variable+"="+f.dir)
 	out, err := child.StdoutPipe()
 	require.NoError(t, err)
+	in, err := child.StdinPipe()
+	require.NoError(t, err)
+	defer func() { _ = in.Close() }()
 	require.NoError(t, child.Start())
 	t.Cleanup(func() { _ = child.Process.Kill() })
 	line, err := bufio.NewReader(out).ReadString('\n')
@@ -196,4 +202,100 @@ func TestFileMarks_ADeadProgramHoldsNoLock(t *testing.T) {
 	wrote, err := f.Save(t.Context(), markAt(1))
 	require.NoError(t, err)
 	require.True(t, wrote)
+}
+
+func TestFileMarks_WhatIsNoFile(t *testing.T) {
+	for name, put := range map[string]func(path string) error{
+		"a folder": func(path string) error { return os.MkdirAll(filepath.Join(path, "more"), 0o700) },
+		"a link to a mark": func(path string) error {
+			if err := os.WriteFile(path+".other", []byte(`{"v":1,"revision":1,"forgotten":true}`), 0o600); err != nil {
+				return err
+			}
+			return os.Symlink(path+".other", path)
+		},
+		"a link to nothing": func(path string) error { return os.Symlink("nowhere", path) },
+		"a link to itself":  func(path string) error { return os.Symlink(filepath.Base(path), path) },
+	} {
+		t.Run(name, func(t *testing.T) { noFile(t, put) })
+	}
+}
+
+func noFile(t *testing.T, put func(path string) error) {
+	t.Helper()
+	f := newMarks(t)
+	require.NoError(t, put(filepath.Join(f.dir, fileOf(testPlace))))
+	require.NoError(t, os.MkdirAll(filepath.Join(f.dir, unfinished+"x", "more"), 0o700))
+	_, err := f.Load(t.Context(), testPlace)
+	require.ErrorIs(t, err, errMark)
+	_, err = f.Save(t.Context(), markAt(1))
+	require.ErrorIs(t, err, errMark)
+	for _, want := range []int{1, 0} {
+		n, err := f.Forget(t.Context(), testPlace.Issuer)
+		require.NoError(t, err)
+		require.Equal(t, want, n)
+	}
+	m, err := f.Load(t.Context(), testPlace)
+	require.NoError(t, err)
+	require.True(t, m.Forgotten)
+	wrote, err := f.Save(t.Context(), markAt(m.Revision+1))
+	require.NoError(t, err)
+	require.True(t, wrote)
+	require.DirExists(t, filepath.Join(f.dir, unfinished+"x", "more"), "an app can keep something there")
+}
+
+func TestForget_AFolderIsMovedAside(t *testing.T) {
+	for _, full := range []bool{false, true} {
+		f := newMarks(t)
+		place := filepath.Join(f.dir, fileOf(testPlace))
+		require.NoError(t, os.Mkdir(place, 0o700))
+		if full {
+			require.NoError(t, os.WriteFile(filepath.Join(place, "photo"), []byte("x"), 0o600))
+		}
+		n, err := f.Forget(t.Context(), testPlace.Issuer)
+		require.NoError(t, err)
+		require.Equal(t, 1, n)
+		away, err := filepath.Glob(filepath.Join(f.dir, aside+"*"))
+		require.NoError(t, err)
+		if !full {
+			require.Empty(t, away)
+			continue
+		}
+		require.Len(t, away, 1)
+		require.FileExists(t, filepath.Join(away[0], "photo"))
+	}
+}
+
+// Whatever step fails, the place never looks as if nothing had been marked.
+func TestForget_AStepThatFails(t *testing.T) {
+	fault := errors.New("no space left")
+	for name, breaks := range map[string]func(f *FileMarks){
+		"the write": func(f *FileMarks) {
+			f.createTemp = func(string, string) (*os.File, error) { return nil, fault }
+		},
+		"moving the folder": func(f *FileMarks) { f.rename = func(string, string) error { return fault } },
+		"the name": func(f *FileMarks) {
+			f.rename = func(from, to string) error {
+				if strings.HasPrefix(filepath.Base(from), unfinished) {
+					return fault
+				}
+				return os.Rename(from, to)
+			}
+		},
+	} {
+		f := newMarks(t)
+		inside := filepath.Join(f.dir, fileOf(testPlace), "photo")
+		require.NoError(t, os.Mkdir(filepath.Dir(inside), 0o700))
+		require.NoError(t, os.WriteFile(inside, []byte("x"), 0o600))
+		breaks(f)
+		_, err := f.Forget(t.Context(), testPlace.Issuer)
+		require.ErrorIs(t, err, fault, name)
+		_, err = f.Load(t.Context(), testPlace)
+		require.ErrorIs(t, err, errMark, name)
+		require.FileExists(t, inside, name)
+		left, err := filepath.Glob(filepath.Join(f.dir, "*-[0-9]*"))
+		require.NoError(t, err)
+		for _, path := range left {
+			require.Equal(t, fileOf(testPlace), filepath.Base(path), name)
+		}
+	}
 }

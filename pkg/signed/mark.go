@@ -93,7 +93,12 @@ func ForgetMark(ctx context.Context, marks Marks, issuer string, now time.Time) 
 // a program dies. A new mark takes the place of the old one whole or not at all. A forgotten mark is a file too, without the
 // person's document or id. The name of a file holds a hash of the issuer, and one of the document's name and the person:
 // whoever knows an id can find out whether the folder has a mark for it.
-type FileMarks struct{ dir string }
+type FileMarks struct {
+	dir string
+	// The tests let these fail.
+	createTemp func(dir, pattern string) (*os.File, error)
+	rename     func(from, to string) error
+}
 
 // NewFileMarks keeps the marks in the folder, which it makes if it is absent. The file system needs locks. On a system for
 // which this package has none it is an error.
@@ -107,12 +112,13 @@ func NewFileMarks(dir string) (*FileMarks, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	return &FileMarks{dir}, nil
+	return &FileMarks{dir, os.CreateTemp, os.Rename}, nil
 }
 
 const (
 	markEnd    = ".mark"
 	unfinished = "new-"
+	aside      = "aside-"
 	// lockFile is never removed: two programs could else hold the locks of two files.
 	lockFile = "lock"
 	lockPoll = 5 * time.Millisecond
@@ -172,14 +178,9 @@ func (f *FileMarks) Load(ctx context.Context, place Place) (*Mark, error) {
 }
 
 func (f *FileMarks) read(place Place) (*Mark, error) {
-	name := filepath.Join(f.dir, fileOf(place))
-	b, err := os.ReadFile(name)
+	b, err := f.content(fileOf(place))
 	if errors.Is(err, fs.ErrNotExist) {
-		if _, err = os.Lstat(name); errors.Is(err, fs.ErrNotExist) {
-			return nil, nil
-		}
-		// A link to nothing.
-		return nil, errMark
+		return nil, nil
 	}
 	if err != nil {
 		return nil, err
@@ -190,6 +191,19 @@ func (f *FileMarks) read(place Place) (*Mark, error) {
 	}
 	m.Place = place
 	return &m, nil
+}
+
+// content reads a file. What is no regular file is not opened, because a pipe would hold the lock for ever.
+func (f *FileMarks) content(name string) ([]byte, error) {
+	name = filepath.Join(f.dir, name)
+	is, err := os.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !is.Mode().IsRegular() {
+		return nil, errMark
+	}
+	return os.ReadFile(name)
 }
 
 // Save writes the file of the place if it holds the revision before.
@@ -222,7 +236,7 @@ func (f *FileMarks) Save(ctx context.Context, next Mark) (bool, error) {
 
 // write puts the bytes in the place of what the file held. The caller has the lock.
 func (f *FileMarks) write(name string, b []byte) error {
-	t, err := os.CreateTemp(f.dir, unfinished+"*")
+	t, err := f.createTemp(f.dir, unfinished+"*")
 	if err != nil {
 		return err
 	}
@@ -234,7 +248,7 @@ func (f *FileMarks) write(name string, b []byte) error {
 		err = closed
 	}
 	if err == nil {
-		err = os.Rename(t.Name(), filepath.Join(f.dir, name))
+		err = f.replace(t.Name(), filepath.Join(f.dir, name))
 	}
 	if err != nil {
 		_ = os.Remove(t.Name())
@@ -248,7 +262,28 @@ func (f *FileMarks) write(name string, b []byte) error {
 	return nil
 }
 
-// Forget writes a forgotten mark over each one of the issuer. It also removes what a program that died left unfinished.
+// replace gives a finished file the name of the mark. A file cannot take the place of a folder, so a folder there is moved
+// aside first, and stays there if it holds something. When the power is lost between the two steps, nothing is in the place,
+// and the device takes the next document as its first.
+func (f *FileMarks) replace(finished, name string) error {
+	is, err := os.Lstat(name)
+	if err != nil || !is.IsDir() {
+		return f.rename(finished, name)
+	}
+	away := filepath.Join(f.dir, aside+strings.TrimPrefix(filepath.Base(finished), unfinished))
+	if err := f.rename(name, away); err != nil {
+		return err
+	}
+	if err := f.rename(finished, name); err != nil {
+		return errors.Join(err, f.rename(away, name))
+	}
+	_ = os.Remove(away)
+	return nil
+}
+
+// Forget writes a forgotten mark over each one of the issuer. It also removes the
+// files that a program that died left unfinished. One that the system does not let go stays, and can hold a document of a
+// person.
 func (f *FileMarks) Forget(ctx context.Context, issuer string) (int, error) {
 	release, err := f.lock(ctx)
 	if err != nil {
@@ -263,9 +298,7 @@ func (f *FileMarks) Forget(ctx context.Context, issuer string) (int, error) {
 	for _, e := range all {
 		name := e.Name()
 		if strings.HasPrefix(name, unfinished) {
-			if err := os.Remove(filepath.Join(f.dir, name)); err != nil {
-				return forgot, err
-			}
+			_ = os.Remove(filepath.Join(f.dir, name))
 			continue
 		}
 		if !strings.HasPrefix(name, ofIssuer(issuer)) || !strings.HasSuffix(name, markEnd) || len(name) != len(fileOf(Place{})) {
@@ -288,7 +321,7 @@ func (f *FileMarks) forget(name string) (bool, error) {
 	// next one is a number that such a call cannot meet.
 	revision := believed/4 + rand.Int64N(believed/4)
 	var m Mark
-	b, err := os.ReadFile(filepath.Join(f.dir, name))
+	b, err := f.content(name)
 	if err == nil && json.Unmarshal(b, &m) == nil && m.V == version && m.Revision >= 1 && m.Revision <= believed {
 		if same, err := forgottenAt(m.Revision); err != nil || bytes.Equal(b, same) {
 			return false, err

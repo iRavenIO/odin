@@ -201,7 +201,12 @@ func (s *Store) GetLegalHold(ctx context.Context, key, version string) (bool, er
 // newest first. After an error it ends.
 func (s *Store) ListVersions(ctx context.Context, prefix string) iter.Seq2[Version, error] {
 	return func(yield func(Version, error) bool) {
-		for i := range s.c.ListObjectsIter(ctx, s.bucket, minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true, WithVersions: true}) {
+		var w wrong
+		o := minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true, WithVersions: true}
+		for i := range s.c.ListObjectsIter(context.WithValue(ctx, wrongKey{}, &w), s.bucket, o) {
+			if w.is {
+				break
+			}
 			if i.Err != nil {
 				yield(Version{}, fault(i.Err))
 				return
@@ -215,6 +220,10 @@ func (s *Store) ListVersions(ctx context.Context, prefix string) iter.Seq2[Versi
 		// The client ends the list without a word when the context ended between two pages.
 		if err := ctx.Err(); err != nil {
 			yield(Version{}, fault(err))
+			return
+		}
+		if w.is {
+			yield(Version{}, w.fault())
 		}
 	}
 }

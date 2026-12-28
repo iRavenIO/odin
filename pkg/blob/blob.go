@@ -72,36 +72,53 @@ func Open(cfg Config) (*Store, error) {
 	return &Store{c, cfg.Bucket, cfg.Tenant + "/" + cfg.Product + "/"}, nil
 }
 
-// answers looks at the answers to a list for one that is an error with the status 200. The client takes it for a list
+// answers looks at the answers to a list for one that says success and is no list. The client takes it for a list
 // without objects.
 type answers struct{ http.RoundTripper }
 
 type wrongKey struct{}
 
-// wrong is what the answers to one list turned out to be.
+// wrong says that an answer to a list was none. The code is there when it was an error of the store.
 type wrong struct {
-	is   bool
-	code string
+	is     bool
+	code   string
+	status int
+}
+
+func (w wrong) fault() error {
+	return &refusal{errs.New("store_unavailable", map[string]any{"store": "object"}), w.code, w.status}
 }
 
 func (a answers) RoundTrip(r *http.Request) (*http.Response, error) {
 	res, err := a.RoundTripper.RoundTrip(r)
-	w, list := r.Context().Value(wrongKey{}).(*wrong)
-	if err != nil || !list || res.StatusCode != http.StatusOK {
+	w, ok := r.Context().Value(wrongKey{}).(*wrong)
+	// The client may ask for the region of the bucket first, with the same context.
+	if err != nil || !ok || res.StatusCode/100 != 2 || r.URL.Query().Has("location") {
 		return res, err
+	}
+	w.status = res.StatusCode
+	if w.status != http.StatusOK {
+		w.is = true
+		return res, nil
+	}
+	list := "ListBucketResult"
+	if r.URL.Query().Has("versions") {
+		list = "ListVersionsResult"
 	}
 	var read bytes.Buffer
 	d := xml.NewDecoder(io.TeeReader(res.Body, &read))
 	for {
 		t, err := d.Token()
 		if err != nil {
+			w.is = true
 			break
 		}
 		if first, ok := t.(xml.StartElement); ok {
+			w.is = first.Name.Local != list
 			if first.Name.Local == "Error" {
 				var e struct{ Code string }
 				_ = d.DecodeElement(&e, &first)
-				w.is, w.code = true, e.Code
+				w.code = e.Code
 			}
 			break
 		}
@@ -262,7 +279,7 @@ func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error
 		return nil, fault(err)
 	}
 	if w.is {
-		return nil, fault(minio.ErrorResponse{Code: w.code, StatusCode: http.StatusOK})
+		return nil, w.fault()
 	}
 	return out, nil
 }

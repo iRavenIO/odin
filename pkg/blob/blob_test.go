@@ -177,39 +177,122 @@ func TestVersions_WhatTheStoreAnswers(t *testing.T) {
 	}
 }
 
-func TestList_AnErrorWithStatus200(t *testing.T) {
-	const page = `<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>n</NextContinuationToken>` +
-		`<Contents><Key>tnt_x/p/a</Key><Size>1</Size></Contents></ListBucketResult>`
-	const refused = `<?xml version="1.0"?>` + "\n" + `<Error><Code>AccessDenied</Code><Message>no</Message></Error>`
-	for name, c := range map[string]struct {
-		pages []string
-		code  string
-		fails bool
+func TestList_OnlyAListIsTakenForOne(t *testing.T) {
+	const head = `<?xml version="1.0"?>` + "\n"
+	const refused = head + `<Error><Code>AccessDenied</Code><Message>no</Message></Error>`
+	lists := map[string]struct {
+		page, empty, other string
+		list               func(s *Store) (int, error)
 	}{
-		"an error":                {[]string{refused}, "AccessDenied", true},
-		"an error without a code": {[]string{`<Error/>`}, "", true},
-		"an error cut short":      {[]string{`<Error><Code>Acc`}, "", true},
-		"on the second page":      {[]string{page, refused}, "AccessDenied", true},
-		"nothing there":           {[]string{`<?xml version="1.0"?><ListBucketResult></ListBucketResult>`}, "", false},
-	} {
-		asked := 0
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, c.pages[asked])
-			asked++
-		}))
-		s, err := Open(Config{Endpoint: srv.URL, Region: "r", Bucket: "bucket", AccessKey: "a", SecretKey: "s", Tenant: ids.New("tnt"), Product: "p"})
-		require.NoError(t, err)
-		out, err := s.List(t.Context(), "", "")
-		srv.Close()
-		require.Empty(t, out, name)
-		require.Equal(t, len(c.pages), asked, name)
-		if !c.fails {
-			require.NoError(t, err, name)
-			continue
-		}
-		require.True(t, errs.Is(err, "store_unavailable"), "%s: %v", name, err)
-		code, status := Refusal(err)
-		require.Equal(t, c.code, code, name)
-		require.Equal(t, http.StatusOK, status, name)
+		"objects": {
+			`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>n</NextContinuationToken>` +
+				`<Contents><Key>a</Key><Size>1</Size></Contents></ListBucketResult>`,
+			`<ListBucketResult></ListBucketResult>`, `<ListVersionsResult></ListVersionsResult>`,
+			func(s *Store) (int, error) {
+				out, err := s.List(t.Context(), "", "")
+				if err != nil {
+					require.Nil(t, out)
+				}
+				return len(out), err
+			},
+		},
+		"versions": {
+			`<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>x</NextKeyMarker><NextVersionIdMarker>y</NextVersionIdMarker>` +
+				`<Version><Key>a</Key><VersionId>v1</VersionId></Version></ListVersionsResult>`,
+			`<ListVersionsResult></ListVersionsResult>`, `<ListBucketResult></ListBucketResult>`,
+			func(s *Store) (n int, last error) {
+				for _, err := range s.ListVersions(t.Context(), "") {
+					require.NoError(t, last, "nothing comes after an error")
+					if last = err; err == nil {
+						n++
+					}
+				}
+				return n, last
+			},
+		},
 	}
+	for what, l := range lists {
+		for name, c := range map[string]struct {
+			answer, code string
+			fails        bool
+			status       int
+		}{
+			"an error":                 {refused, "AccessDenied", true, 200},
+			"an error without a code":  {`<Error/>`, "", true, 200},
+			"an error cut short":       {`<Error><Code>Acc`, "", true, 200},
+			"an error like no object":  {`<Error><Code>NoSuchKey</Code></Error>`, "NoSuchKey", true, 200},
+			"a page of a proxy":        {`<!DOCTYPE html><html><body>hello</body></html>`, "", true, 200},
+			"a page that is no XML":    {`<html><br></html>`, "", true, 200},
+			"an empty page of a proxy": {`<html></html>`, "", true, 200},
+			"the other list":           {l.other, "", true, 200},
+			"no body":                  {``, "", true, 200},
+			"no element":               {head, "", true, 200},
+			"text":                     {`hello`, "", true, 200},
+			"nothing there":            {head + l.empty, "", false, 200},
+			"accepted, with a page":    {`<html></html>`, "", true, 202},
+			"accepted, with a list":    {l.empty, "", true, 202},
+			"no content":               {``, "", true, 204},
+			"a part":                   {`<html></html>`, "", true, 206},
+		} {
+			for _, before := range [][]string{nil, {l.page}} {
+				for _, region := range []string{"r", ""} {
+					pages, asked := append(before[:len(before):len(before)], c.answer), 0
+					srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						if r.URL.Query().Has("location") {
+							_, _ = io.WriteString(w, `<LocationConstraint>r</LocationConstraint>`)
+							return
+						}
+						if asked == len(pages)-1 {
+							w.WriteHeader(c.status)
+						}
+						_, _ = io.WriteString(w, pages[asked])
+						asked++
+					}))
+					s, err := Open(Config{Endpoint: srv.URL, Region: region, Bucket: "bucket", AccessKey: "a", SecretKey: "s", Tenant: ids.New("tnt"), Product: "p"})
+					require.NoError(t, err)
+					n, err := l.list(s)
+					srv.Close()
+					at := fmt.Sprintf("%s, %s, page %d, region %q", what, name, len(pages), region)
+					require.Equal(t, len(pages), asked, at)
+					if !c.fails {
+						require.NoError(t, err, at)
+						require.Equal(t, len(before), n, at)
+						continue
+					}
+					require.True(t, errs.Is(err, "store_unavailable"), "%s: %v", at, err)
+					code, status := Refusal(err)
+					require.Equal(t, c.code, code, at)
+					require.Equal(t, c.status, status, at)
+				}
+			}
+		}
+	}
+}
+
+// The client asks a store that calls itself so in the older way, once it knows it.
+func TestList_TheOlderQuestion(t *testing.T) {
+	answer, older := `<ListBucketResult></ListBucketResult>`, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Server", "AmazonSnowball")
+		if r.URL.Query().Has("location") {
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = io.WriteString(w, `<Error><Code>NotImplemented</Code></Error>`)
+			return
+		}
+		if !r.URL.Query().Has("list-type") {
+			older++
+		}
+		_, _ = io.WriteString(w, answer)
+	}))
+	defer srv.Close()
+	s, err := Open(Config{Endpoint: srv.URL, Bucket: "bucket", AccessKey: "a", SecretKey: "s", Tenant: ids.New("tnt"), Product: "p"})
+	require.NoError(t, err)
+	for range 2 {
+		_, err = s.List(t.Context(), "", "")
+		require.NoError(t, err)
+	}
+	require.Positive(t, older)
+	answer = `<html></html>`
+	_, err = s.List(t.Context(), "", "")
+	require.True(t, errs.Is(err, "store_unavailable"), "%v", err)
 }

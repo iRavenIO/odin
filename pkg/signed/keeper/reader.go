@@ -50,6 +50,9 @@ type Reader struct {
 	// known is the highest state of each name that this copy has read from the database. It tells of a database that was
 	// put back when the cache was emptied or put back too.
 	known map[string]signed.Head
+	// lost is the head that was published for a name when the database had no state for it. It stays until a state was
+	// compared with it, so that a new first key does not hide the loss when the head is gone by then.
+	lost map[string]signed.Head
 }
 
 // OpenReader opens the reader of a service that never signs. The tables must be there.
@@ -87,7 +90,7 @@ func newReader(cfg ReaderConfig) (*Reader, error) {
 	}
 	cfg.Names = maps.Clone(cfg.Names)
 	return &Reader{base: cfg, names: slices.Sorted(maps.Keys(cfg.Names)), behind: map[string]bool{},
-		known: map[string]signed.Head{}}, nil
+		known: map[string]signed.Head{}, lost: map[string]signed.Head{}}, nil
 }
 
 // sql puts the prefix into a statement.

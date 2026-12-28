@@ -85,12 +85,18 @@ The product mounts two routes under its own path, open to anyone:
 
 **After every restore of the database, start an epoch with the reason `restored`.** Set `epochAbove` to the highest epoch that a device names in its refusal, or to 0 if none does. A product's page about a restore must say this.
 
-The keeper sees by itself that the database is older than the heads in the cache. Each copy also remembers the highest state that it has read, so it sees the same when the cache was emptied or put back too. Two cases stay unseen:
+The keeper sees by itself that the database is older than the heads in the cache. Each copy also remembers the highest state that it has read, so it sees the same when the cache was emptied or put back too. The same holds for a database that lost everything: without a state, or without the keeper's tables, it is behind as soon as a head or a copy's memory shows that there was one. A new first key does not end that, because its epoch 1 is not the epoch 1 that was published.
 
-- The cache was emptied or put back, and every copy was started again. Then nothing on the server shows it. Devices that have passed that epoch refuse the documents and say so.
+**After a loss of the whole database**, start the signing service again on the empty tables. It makes a first key and is `Behind()`. Then call `Start` with `restored`. Before the first key, `Start` gives `ErrNoEpoch`.
+
+Two cases stay unseen:
+
+- The cache was emptied or put back, and every copy was started again. Then nothing that the keeper reads shows it, and `Open` publishes the older state. A signed list can then lack an entry that was added after the backup. Devices that have passed that state refuse the documents and say so. A product that keeps a record of its state in another place compares the two before it calls `Open`.
 - The database lost a few changes, and as many new ones were made before a copy looked. The numbers then agree again, and a document from before the restore counts as current.
 
 A copy that remembers a higher epoch than the one that a new copy began stays `Behind()`. Call `Start` with `restored` in that copy, or give its epoch as `epochAbove`.
+
+A copy that found no state remembers the head that it saw then, until the database has passed it. `Start` with `restored` in that copy ends this, with a request that no other copy has begun. If such a head was false and you deleted it, start the readers that stay `Behind()` again.
 
 ## The head
 
@@ -98,7 +104,7 @@ One key of the cache for each name, without a lifetime: a JSON object with `v`, 
 
 - **Members are given or declined by name**, with `WithMembers` or `NoMembers()`, the same in every service of the product. A head is not written when the function leaves a member out or gives one that was not named. A value may be `nil`. If two services declare different members, the heads change back and forth with each `Pass`, and no call gives an error.
 - A change of a member's value goes into one request with `Bump`. Without it, a slower copy can write the value from before, until the next `Pass`.
-- **Never a lower state.** Epoch and `seq` are compared as a pair, the epoch first, and what was compared is what is replaced, in one step of the cache. If the head is above the database, nothing is written, `Behind()` is true, `OnBehind` is told, and `Sign` fails with `ErrBehind`. The product refuses its writes and raises an alert until an epoch began with `restored`.
+- **Never a lower state.** Epoch and `seq` are compared as a pair, the epoch first, and what was compared is what is replaced, in one step of the cache. If the head is above the database, or has the same epoch with another `kid`, nothing is written, `Behind()` is true, `OnBehind` is told, and `Sign` fails with `ErrBehind`. The product refuses its writes and raises an alert until an epoch began with `restored`.
 - Whoever can write only the cache can put an old head back. On a cluster, documents of that state then count as current until the next `Pass`, at most 60 seconds.
 - A head that is not there or cannot be read makes `Sign` fail with `ErrHead`. The next `WriteHead` or `Pass` writes it.
 

@@ -478,6 +478,55 @@ func TestBehind_TheCacheIsEmptiedToo(t *testing.T) {
 	r.walks(k, r.device(k.Reader, "main"))
 }
 
+// The database comes back without any state: with empty tables, or without tables.
+func TestBehind_TheDatabaseIsLost(t *testing.T) {
+	r := newRig(t)
+	k := r.open()
+	r.bump(k, "main")
+	require.NoError(t, k.WriteHead(t.Context(), "main"))
+	was, _ := r.head("main")
+	for _, table := range []string{"state", "epoch", "signing_key"} {
+		r.exec("DELETE FROM " + r.prefix + table)
+	}
+	for range 2 {
+		require.NoError(t, k.Pass(t.Context()))
+		require.True(t, k.Behind())
+	}
+	require.Equal(t, []bool{true}, r.behind)
+	reader, err := keeper.OpenReader(t.Context(), r.config().ReaderConfig)
+	require.NoError(t, err)
+	require.True(t, reader.Behind())
+
+	r.behind = nil
+	fresh := r.open()
+	r.bump(fresh, "main")
+	require.ErrorIs(t, fresh.WriteHead(t.Context(), "main"), keeper.ErrBehind)
+	require.NoError(t, reader.Pass(t.Context()))
+	require.True(t, reader.Behind())
+	require.Equal(t, []bool{true}, r.behind, "told once, by the fresh copy, and no end")
+	h, _ := r.head("main")
+	require.Equal(t, was, h, "the new first key writes over nothing")
+
+	began, err := fresh.Start(t.Context(), signed.Restored, 0, "usr_a", "r1", keeper.NoHook())
+	require.NoError(t, err)
+	require.EqualValues(t, 2, began.Epoch)
+	require.NoError(t, reader.Pass(t.Context()))
+	require.NoError(t, k.Pass(t.Context()))
+	require.False(t, fresh.Behind() || reader.Behind() || k.Behind())
+	_, err = r.sign(k, "main")
+	require.NoError(t, err)
+
+	for _, table := range []string{"state", "signing_key"} {
+		r.exec("ALTER TABLE " + r.prefix + table + " RENAME TO " + r.prefix + table + "_away")
+	}
+	defer func() {
+		for _, table := range []string{"state", "signing_key"} {
+			r.exec("ALTER TABLE " + r.prefix + table + "_away RENAME TO " + r.prefix + table)
+		}
+	}()
+	require.ErrorIs(t, reader.WriteHead(t.Context(), "main"), keeper.ErrBehind)
+}
+
 func TestBehind_AnEpochOfTheHeads(t *testing.T) {
 	r := newRig(t)
 	k := r.open()

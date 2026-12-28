@@ -67,6 +67,8 @@ type stack struct {
 	members Members
 	behind  []bool
 	asked   int
+	// drop is how many answers to a write are lost after the write was done or refused.
+	drop int
 }
 
 func newStack(t *testing.T) *stack {
@@ -76,9 +78,7 @@ func newStack(t *testing.T) *stack {
 	raw.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = raw.Close() })
 	s := &stack{t: t, raw: raw, members: NoMembers(), cache: &swapping{FakeCache: testkit.Cache(testkit.Clock(time.Unix(1, 0)))}}
-	text, err := Tables("thing_")
-	require.NoError(t, err)
-	s.exec(text)
+	s.tables()
 	srv := httptest.NewServer(http.HandlerFunc(s.answer))
 	t.Cleanup(srv.Close)
 	s.db, err = rq.Open(srv.URL)
@@ -125,6 +125,10 @@ func (s *stack) answer(w http.ResponseWriter, r *http.Request) {
 	}
 	if !failed {
 		_ = tx.Commit()
+	}
+	if s.drop > 0 && strings.Contains(r.URL.Path, "execute") {
+		s.drop--
+		panic(http.ErrAbortHandler)
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
 }
@@ -331,12 +335,296 @@ func TestRestore_OneChangeBehind(t *testing.T) {
 	require.Empty(t, s.heads()["main"])
 }
 
-// A head with the kid of nobody costs a question to the database and stops nothing.
+// empty takes every row away, as a new database does, and gone the tables too.
+func (s *stack) empty() {
+	for _, table := range []string{"signing_key", "epoch", "state"} {
+		s.exec("DELETE FROM thing_" + table)
+	}
+}
+
+func (s *stack) gone() {
+	for _, table := range []string{"signing_key", "epoch", "state"} {
+		s.exec("DROP TABLE thing_" + table)
+	}
+}
+
+func (s *stack) tables() {
+	s.t.Helper()
+	text, err := Tables("thing_")
+	require.NoError(s.t, err)
+	s.exec(text)
+}
+
+// reader opens a copy that never signs, with a list of its own of what OnBehind was told.
+func (s *stack) reader() (*Reader, *[]bool) {
+	s.t.Helper()
+	told := new([]bool)
+	r, err := OpenReader(s.t.Context(), ReaderConfig{DB: s.db, Prefix: "thing_", Names: heads, Cache: s.cache, Members: s.members,
+		OnBehind: func(_ context.Context, behind bool) { *told = append(*told, behind) }})
+	require.NoError(s.t, err)
+	return r, told
+}
+
+func TestLost_TheStateIsGone(t *testing.T) {
+	for how, lose := range map[string]func(*stack){"no rows": (*stack).empty, "no tables": (*stack).gone} {
+		for _, cached := range []string{"above", "emptied"} {
+			t.Run(how+", the cache "+cached, func(t *testing.T) {
+				s := newStack(t)
+				k := s.open()
+				s.bump(k)
+				if cached == "emptied" {
+					s.setHeads(nil)
+				}
+				was := s.heads()
+				lose(s)
+				for range 2 {
+					require.ErrorIs(t, k.WriteHead(t.Context(), "main"), ErrBehind)
+					require.NoError(t, k.Reader.Pass(t.Context()))
+					require.True(t, k.Behind())
+				}
+				require.Equal(t, []bool{true}, s.behind)
+				require.Equal(t, was, s.heads(), "nothing is written")
+			})
+		}
+	}
+}
+
+func TestLost_AReaderThatStartsAfterwards(t *testing.T) {
+	s := newStack(t)
+	s.open()
+	was := s.heads()
+	s.empty()
+	r, told := s.reader()
+	require.True(t, r.Behind())
+	require.NoError(t, r.Pass(t.Context()))
+	require.Equal(t, []bool{true}, *told)
+	require.Equal(t, was, s.heads())
+}
+
+func TestLost_AFreshInstallationIsNot(t *testing.T) {
+	s := newStack(t)
+	r, told := s.reader()
+	require.ErrorIs(t, r.WriteHead(t.Context(), "main"), ErrNoEpoch)
+	k := s.open()
+	require.NoError(t, r.Pass(t.Context()))
+	require.NoError(t, k.Pass(t.Context()))
+	require.NoError(t, s.signs(k))
+	require.False(t, r.Behind() || k.Behind())
+	require.Empty(t, *told)
+	require.Empty(t, s.behind)
+}
+
+// An error is told as it is unless the database itself says that its tables are gone.
+func TestLost_AnErrorIsNoLoss(t *testing.T) {
+	s := newStack(t)
+	r, _ := s.reader()
+	s.gone()
+	var refused *rq.SQLError
+	require.ErrorAs(t, r.WriteHead(t.Context(), "main"), &refused, "no trace of a state")
+	s.tables()
+	k := s.open()
+
+	s.exec("ALTER TABLE thing_state RENAME COLUMN seq TO other")
+	require.ErrorAs(t, k.WriteHead(t.Context(), "main"), &refused, "the tables are there")
+	s.exec("ALTER TABLE thing_state RENAME COLUMN other TO seq")
+	require.NoError(t, s.raw.Close())
+	err := k.WriteHead(t.Context(), "main")
+	require.Error(t, err)
+	require.NotErrorIs(t, err, ErrBehind)
+	require.False(t, k.Behind())
+}
+
+// The signing service starts again on the empty database and begins the numbers of before with another key.
+func TestLost_ANewFirstKeyDoesNotHideIt(t *testing.T) {
+	for _, changes := range []int{0, 1} {
+		for _, cached := range []string{"above", "emptied after it was seen", "written by a copy that saw nothing"} {
+			t.Run(fmt.Sprintf("seq %d, the cache %s", changes, cached), func(t *testing.T) {
+				s := newStack(t)
+				first := s.open()
+				for range changes {
+					s.bump(first)
+				}
+				was := s.heads()
+				s.behind = nil
+				s.empty()
+				r, told := s.reader()
+				require.True(t, r.Behind())
+
+				if cached != "above" {
+					s.setHeads(nil)
+				}
+				k := s.open()
+				if cached == "above" {
+					bump, err := k.Bump("main")
+					require.NoError(t, err)
+					_, err = s.db.Exec(t.Context(), bump)
+					require.NoError(t, err)
+					require.ErrorIs(t, k.WriteHead(t.Context(), "main"), ErrBehind)
+					require.ErrorIs(t, s.signs(k), ErrBehind)
+					require.Equal(t, []bool{true}, s.behind)
+					require.Equal(t, was, s.heads())
+				}
+				if cached == "emptied after it was seen" {
+					s.setHeads(nil)
+				}
+				for range 2 {
+					require.NoError(t, r.Pass(t.Context()))
+					require.True(t, r.Behind())
+				}
+				require.Equal(t, []bool{true}, *told, "no end was told")
+
+				began, err := s.start(k, signed.Restored, 0, "r1")
+				require.NoError(t, err)
+				require.EqualValues(t, 2, began.Epoch)
+				require.False(t, k.Behind())
+				require.NoError(t, s.signs(k))
+				require.NoError(t, r.Pass(t.Context()))
+				require.False(t, r.Behind())
+				require.Equal(t, []bool{true, false}, *told)
+			})
+		}
+	}
+}
+
+// broken is a cache that does not write.
+type broken struct{ *swapping }
+
+func (broken) Run(context.Context, *cache.Script, []string, ...any) (any, error) {
+	return nil, errors.New("no write")
+}
+
+func TestLost_AnErrorInBetweenEndsNothing(t *testing.T) {
+	s := newStack(t)
+	s.open()
+	s.empty()
+	r, told := s.reader()
+	k := s.open()
+	s.setHeads(nil)
+	_, err := s.start(k, signed.Restored, 0, "r1")
+	require.NoError(t, err)
+	s.setHeads(nil)
+	r.base.Cache = broken{s.cache}
+	require.Error(t, r.Pass(t.Context()))
+	require.True(t, r.Behind())
+	require.EqualValues(t, 1, r.lostHead("main").Epoch, "still kept")
+	r.base.Cache = s.cache
+	require.NoError(t, r.Pass(t.Context()))
+	require.Equal(t, []bool{true, false}, *told)
+	require.Zero(t, r.lostHead("main"))
+}
+
+// A copy that saw the lost head begins above it, also when the head is gone by then. A false one uses up no numbers.
+func TestLost_TheNumberOfTheNextEpoch(t *testing.T) {
+	for lost, next := range map[int64]int64{7: 8, 1 + farAbove: 2 + farAbove, 2 + farAbove: 2, topmost: 2} {
+		t.Run(fmt.Sprint(lost), func(t *testing.T) {
+			s := newStack(t)
+			s.open()
+			s.setHeads(map[string]string{"second": fmt.Sprintf(`{"v":1,"epoch":%d,"seq":0,"kid":"x"}`, lost)})
+			s.empty()
+			r, _ := s.reader()
+			require.True(t, r.Behind())
+			s.setHeads(nil)
+			k := s.open()
+			k.lose("second", r.lostHead("second"))
+			_, err := s.start(k, signed.Stolen, 0, "r1")
+			require.ErrorIs(t, err, ErrBehind)
+			began, err := s.start(k, signed.Restored, 0, "r2")
+			require.NoError(t, err)
+			require.Equal(t, next, began.Epoch)
+			require.False(t, k.Behind())
+			require.NoError(t, s.signs(k))
+		})
+	}
+}
+
+// The epoch was written and the answer lost: the same request ends the loss too. A request of the backup does not.
+func TestLost_TheSameRequestFinishes(t *testing.T) {
+	falseHead := map[string]string{"second": fmt.Sprintf(`{"v":1,"epoch":%d,"seq":0,"kid":"x"}`, int64(topmost))}
+	for _, dropped := range []int{1, 20} {
+		t.Run(fmt.Sprint(dropped), func(t *testing.T) {
+			s := newStack(t)
+			k := s.open()
+			s.empty()
+			s.setHeads(falseHead)
+			require.NoError(t, k.Reader.Pass(t.Context()))
+			s.setHeads(nil)
+			s.open()
+			s.setHeads(nil)
+			s.drop = dropped
+			began, err := s.start(k, signed.Restored, 0, "r1")
+			if dropped > 1 {
+				require.Error(t, err, "no answer at all")
+				require.Positive(t, s.drop)
+				s.drop = 0
+				began, err = s.start(k, signed.Restored, 0, "r1")
+			}
+			require.NoError(t, err)
+			require.Zero(t, s.drop)
+			require.EqualValues(t, 2, began.Epoch)
+			require.False(t, k.Behind())
+			require.NoError(t, s.signs(k))
+		})
+	}
+
+	for _, by := range []string{"another copy", "this copy"} {
+		t.Run("in the backup, begun by "+by, func(t *testing.T) {
+			s := newStack(t)
+			k := s.open()
+			first := k
+			if by == "another copy" {
+				first = s.open()
+			}
+			_, err := s.start(first, signed.Restored, 0, "r1")
+			require.NoError(t, err)
+			s.backup()
+			s.empty()
+			s.setHeads(map[string]string{"main": `{"v":1,"epoch":7,"seq":0,"kid":"x"}`})
+			require.NoError(t, k.Reader.Pass(t.Context()))
+			s.setHeads(nil)
+			s.restore()
+			_, err = s.start(k, signed.Restored, 0, "r1")
+			require.ErrorIs(t, err, ErrBehind)
+			require.True(t, k.Behind())
+			began, err := s.start(k, signed.Restored, 0, "r2")
+			require.NoError(t, err)
+			require.EqualValues(t, 8, began.Epoch)
+		})
+	}
+}
+
+// Nothing on the server shows a restore when the cache is empty and every copy was started again. A signed list then lacks
+// what was added after the backup. README.md, "After a restore", says so.
+func TestRestore_NobodySeesItWithoutHeadsAndMemory(t *testing.T) {
+	s := newStack(t)
+	before := s.open()
+	s.backup()
+	s.bump(before)
+	s.restore()
+	s.setHeads(nil)
+	fresh := s.open()
+	require.NoError(t, s.signs(fresh))
+	require.False(t, fresh.Behind())
+	h, err := signed.ReadHead([]byte(s.heads()["main"]))
+	require.NoError(t, err)
+	require.Zero(t, h.Seq, "the head of before the change is published again")
+}
+
+// The present epoch with another key is an epoch of a database that was lost. An older epoch costs a question and stops
+// nothing.
 func TestSign_AHeadWithAnotherKid(t *testing.T) {
 	s := newStack(t)
 	k := s.open()
-	s.setHeads(map[string]string{"main": `{"v":1,"epoch":1,"seq":0,"kid":"x"}`})
+	_, err := s.start(k, signed.Stolen, 0, "r1")
+	require.NoError(t, err)
+	s.setHeads(map[string]string{"main": `{"v":1,"epoch":1,"seq":9,"kid":"x"}`})
 	require.NoError(t, s.signs(k))
+	require.Empty(t, s.behind)
+	s.setHeads(map[string]string{"main": `{"v":1,"epoch":2,"seq":0,"kid":"x"}`})
+	require.ErrorIs(t, s.signs(k), ErrBehind)
+	s.setHeads(nil)
+	require.NoError(t, k.Pass(t.Context()))
+	require.NoError(t, s.signs(k))
+	require.Equal(t, []bool{true, false}, s.behind)
 }
 
 func TestStart_AFalseHeadUsesUpNoNumbers(t *testing.T) {

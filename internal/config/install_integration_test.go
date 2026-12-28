@@ -510,27 +510,28 @@ func TestPublicRoutes_BrandAndPortal(t *testing.T) {
 }
 
 func TestPublicRoutes_Products(t *testing.T) {
-	const name, route = "odin.forseti.enabled", "/odin/v1/products"
+	const forseti, brokkr, route = "odin.forseti.enabled", "odin.brokkr.enabled", "/odin/v1/products"
 	i, _ := begun(t)
 	ctx := context.Background()
-	answers := func(on string) {
+	answers := func(first, second bool) {
 		t.Helper()
 		a := i.ask(t, "", "GET", route, "")
 		require.Equal(t, 200, a.Status, a.Body)
 		require.Equal(t, "max-age=300", a.Header.Get("Cache-Control"))
-		require.JSONEq(t, `{"forseti":{"enabled":`+on+`}}`, a.Body)
+		require.JSONEq(t, fmt.Sprintf(`{"forseti":{"enabled":%t},"brokkr":{"enabled":%t}}`, first, second), a.Body)
 		b, _, err := i.cache.Get(ctx, publish.EntryKey("odin"))
 		require.NoError(t, err)
 		var e publish.Entry
 		require.NoError(t, json.Unmarshal([]byte(b), &e))
-		require.Equal(t, on == "true", e.Values[name].Value)
+		require.Equal(t, first, e.Values[forseti].Value)
+		require.Equal(t, second, e.Values[brokkr].Value)
 	}
 	away := func() {
 		t.Helper()
 		was, _, err := i.cache.Get(ctx, publish.ProductsKey)
 		require.NoError(t, err)
 		require.NoError(t, i.cache.Del(ctx, publish.ProductsKey))
-		for _, broken := range []string{"", "nonsense", "{}", `{"forseti":{}}`} {
+		for _, broken := range []string{"", "nonsense", "{}", `{"forseti":{"enabled":true}}`} {
 			if broken != "" {
 				require.NoError(t, i.cache.Set(ctx, publish.ProductsKey, broken, 0))
 			}
@@ -543,27 +544,34 @@ func TestPublicRoutes_Products(t *testing.T) {
 		}
 		require.NoError(t, i.cache.Set(ctx, publish.ProductsKey, was, 0))
 	}
-	answers("false")
+	answers(false, false)
 	away()
 
 	refused := func() {
 		t.Helper()
 		for method, body := range map[string]string{"PUT": `{"value":true,"if_version":0}`, "DELETE": ""} {
-			a := i.ask(t, i.owner, method, "/odin/v1/settings/"+name+"?if_version=0", body)
-			require.Equal(t, 409, a.Status, a.Body)
-			require.Contains(t, a.Body, "setting_locked")
+			for _, name := range []string{forseti, brokkr} {
+				a := i.ask(t, i.owner, method, "/odin/v1/settings/"+name+"?if_version=0", body)
+				require.Equal(t, 409, a.Status, a.Body)
+				require.Contains(t, a.Body, "setting_locked")
+			}
 		}
 	}
 	refused()
 	// A row that came there in another way does not count.
-	_, err := i.store.Put(ctx, name, "true", "usr_a", 0)
-	require.NoError(t, err)
+	for _, name := range []string{forseti, brokkr} {
+		_, err := i.store.Put(ctx, name, "true", "usr_a", 0)
+		require.NoError(t, err)
+	}
 	require.NoError(t, i.pub.Publish(ctx, "odin"))
-	answers("false")
+	answers(false, false)
 
-	i.pub.Locked = publish.Locked{name: json.RawMessage("true")}
+	i.pub.Locked = publish.Locked{brokkr: json.RawMessage("true")}
 	require.NoError(t, i.pub.Publish(ctx, "odin"))
-	answers("true")
+	answers(false, true)
+	i.pub.Locked[forseti] = json.RawMessage("true")
+	require.NoError(t, i.pub.Publish(ctx, "odin"))
+	answers(true, true)
 	refused()
 	away()
 }

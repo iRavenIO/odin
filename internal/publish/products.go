@@ -10,7 +10,7 @@ import (
 var ProductsKey = cache.Key("odin", "products")
 
 // optional are the settings that say whether an optional product is on, by the product's name.
-var optional = map[string]string{"forseti": "odin.forseti.enabled"}
+var optional = map[string]string{"forseti": "odin.forseti.enabled", "brokkr": "odin.brokkr.enabled"}
 
 // Product is what everybody may know of an optional product.
 type Product struct {

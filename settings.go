@@ -52,8 +52,9 @@ var list = slices.Concat([]settings.Def{
 	// Shown on dark grounds; without it the first logo is used.
 	shown(as(def("odin.brand.logo_dark_url", "text", "", "admin"), "url")),
 	shown(as(def("odin.brand.color", "text", "#FF8A5C", "admin"), "hex_color")),
-	// Whether Forseti is installed. Only the deployment sets it (publish.SetByDeployment).
+	// Whether an optional product is installed. Only the deployment sets it (publish.SetByDeployment).
 	shown(def("odin.forseti.enabled", "bool", false, "owner")),
+	shown(def("odin.brokkr.enabled", "bool", false, "owner")),
 	within(def("odin.events.keep_days", "number", 400, "admin"), 30, 3650),
 	of(def("odin.alerts.mail_roles", "list", []string{"owner", "admin"}, "admin"), "owner", "admin", "developer", "reader"),
 	within(def("odin.alerts.repeat_hours", "number", 24, "admin"), 1, 720),

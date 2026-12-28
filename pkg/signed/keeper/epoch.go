@@ -103,6 +103,9 @@ func (k *Keeper) begin(ctx context.Context, reason signed.Reason, epochAbove int
 			if err == nil && began.Reason != reason {
 				err = ErrRequest
 			}
+			if err == nil {
+				k.written(request)
+			}
 			return began, err
 		}
 		last, kid, next, err := k.next(ctx, reason, epochAbove)
@@ -132,15 +135,34 @@ func (k *Keeper) begin(ctx context.Context, reason signed.Reason, epochAbove int
 		if err != nil {
 			return Epoch{}, err
 		}
+		if reason == signed.Restored {
+			k.mu.Lock()
+			k.sent[request] = true
+			k.mu.Unlock()
+		}
 		_, err = k.base.DB.Exec(ctx, k.change(n, reason, actor, request, hook)...)
 		if err == nil {
 			k.use(&n.opened)
+			k.written(request)
 			return Epoch{next, n.kid, reason, actor}, nil
 		}
 		if !rq.IsConstraint(err) {
 			return Epoch{}, err
 		}
 		refused, tried = err, last
+	}
+}
+
+// written ends every loss when the epoch of the request is in the database and this copy has just learned that its own
+// request for a restored one began it. A request that it never sent, or whose answer it has had, can come from the
+// backup, and it does not end a loss that was found since.
+func (k *Keeper) written(request string) {
+	k.mu.Lock()
+	sent := k.sent[request]
+	delete(k.sent, request)
+	k.mu.Unlock()
+	if sent {
+		k.restored()
 	}
 }
 
@@ -160,6 +182,7 @@ func (k *Keeper) next(ctx context.Context, reason signed.Reason, epochAbove int6
 	// The heads and the memory come before the database, for the reason that WriteHead gives.
 	var head, known int64
 	var where string
+	var lost []int64
 	for _, name := range k.names {
 		h, _, _, there, err := k.head(ctx, name)
 		if err != nil {
@@ -169,6 +192,7 @@ func (k *Keeper) next(ctx context.Context, reason signed.Reason, epochAbove int6
 			head, where = h.Epoch, k.base.Names[name]
 		}
 		known = max(known, k.remembered(name).Epoch)
+		lost = append(lost, k.lostHead(name).Epoch)
 	}
 	k.mu.Lock()
 	if k.live != nil {
@@ -200,7 +224,14 @@ func (k *Keeper) next(ctx context.Context, reason signed.Reason, epochAbove int6
 	if head >= topmost || head > top+farAbove && head > epochAbove {
 		return 0, "", 0, fmt.Errorf("%w: the head %s in the cache has the epoch %d; delete it if it is false", ErrNoNumber, where, head)
 	}
-	return last, kid, max(top, head, epochAbove) + 1, nil
+	next = max(top, head, epochAbove)
+	for _, epoch := range lost {
+		// Nobody can delete a lost head that is false, so one that is too high is passed over and not refused.
+		if epoch < topmost && epoch <= top+farAbove {
+			next = max(next, epoch)
+		}
+	}
+	return last, kid, next + 1, nil
 }
 
 // change is everything that the epoch writes, for one transaction. The statement of the epoch comes first: it breaks the

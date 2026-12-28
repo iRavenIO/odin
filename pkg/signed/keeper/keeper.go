@@ -56,6 +56,9 @@ type Keeper struct {
 	tried              time.Time
 	triedFor, triedKid string
 	told               bool
+	// sent are the requests for an epoch with the reason restored that this copy has sent to the database and that nobody
+	// has answered yet. The answer to one can be lost, and it is then found as written.
+	sent map[string]bool
 }
 
 // Open makes the first key if there is none, and opens the live one. The tables must be there. A key that cannot be
@@ -75,7 +78,7 @@ func Open(ctx context.Context, cfg Config) (*Keeper, error) {
 	case !ids.Valid(cfg.IDPrefix+"_00000000000000000000000000", cfg.IDPrefix):
 		return nil, errors.New("keeper: the prefix of the ids is not lower-case letters")
 	}
-	k := &Keeper{Reader: r, cfg: cfg}
+	k := &Keeper{Reader: r, cfg: cfg, sent: map[string]bool{}}
 	if err := k.first(ctx); err != nil {
 		return nil, err
 	}

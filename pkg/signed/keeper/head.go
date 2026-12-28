@@ -16,13 +16,14 @@ import (
 
 var (
 	// ErrBehind is a database that holds less than the head in the cache, or less than this copy has read from it before: it
-	// came back from a backup, or somebody wrote a false head. Nothing is signed until an epoch begins with the reason restored.
+	// was lost or came back from a backup, or somebody wrote a false head. Nothing is signed until an epoch begins with the
+	// reason restored.
 	ErrBehind = errors.New("keeper: the store is behind what was published; start an epoch with the reason restored")
 	// ErrHead is a head that is not in the cache or cannot be read.
 	ErrHead = errors.New("keeper: there is no head that can be read")
 	// ErrMembers is a function of the product that did not give exactly the members that were named.
 	ErrMembers = errors.New("keeper: the product did not give exactly the members of the head that it named")
-	// ErrNoEpoch is a name without a state: the service that signs has not made the first key yet.
+	// ErrNoEpoch is a name without a state and without a trace of one: the service that signs has not made the first key yet.
 	ErrNoEpoch = errors.New("keeper: there is no epoch yet")
 )
 
@@ -111,15 +112,15 @@ func above(h signed.Head, epoch, seq int64) bool {
 	return h.Epoch > epoch || h.Epoch == epoch && h.Seq > seq
 }
 
-// past tells whether a state that was read from the database before cannot be one from before now: it is higher, or its
-// epoch had another key, which is an epoch that a restore took away and that began a second time.
+// past tells whether a state that was published, or read from the database before, cannot be one from before now: it is
+// higher, or its epoch had another key, which is an epoch that a loss or a restore took away and that began a second time.
 func past(before, now signed.Head) bool {
 	return above(before, now.Epoch, now.Seq) || before.Epoch == now.Epoch && before.Kid != now.Kid
 }
 
 // WriteHead writes the head of a name from the database. The product calls it after each change, before it answers. It
 // never writes a lower state: if the cache holds a higher one, or this copy has read a higher one before, it writes nothing
-// and gives ErrBehind.
+// and gives ErrBehind. It does the same when the database has no state at all and one of the two shows that there was one.
 func (r *Reader) WriteHead(ctx context.Context, name string) error {
 	if err := r.knows(name); err != nil {
 		return err
@@ -128,23 +129,30 @@ func (r *Reader) WriteHead(ctx context.Context, name string) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		before := r.remembered(name)
-		// The cache is read before the database, and so is what this copy remembers. A head is written after its change, so what the cache holds must be in
-		// the database by then. In the other order a change in between would look like a store that is behind.
+		before, lost := r.remembered(name), r.lostHead(name)
+		// The cache is read before the database, and so is what this copy remembers. A head is written after its change, so
+		// what the cache holds must be in the database by then. In the other order a change in between would look like a
+		// store that is behind.
 		seen, old, exists, there, err := r.head(ctx, name)
 		if err != nil {
 			return err
 		}
-		var now signed.Head
-		err = r.base.DB.QueryOne(ctx, rq.Weak, r.sql(`SELECT s.epoch, s.seq, k.kid FROM {p}state s JOIN {p}signing_key k ON k.epoch = s.epoch
-			WHERE s.name = ?`, name), &now.Epoch, &now.Seq, &now.Kid)
-		if errs.Is(err, "not_found") {
-			return ErrNoEpoch
+		now, err := r.stored(ctx, name)
+		trace := there || before.Epoch > 0 || lost.Epoch > 0
+		if errs.Is(err, "not_found") || trace && r.noTables(ctx, err) {
+			if !trace {
+				return ErrNoEpoch
+			}
+			if there {
+				r.lose(name, seen)
+			}
+			r.found(ctx, name, true)
+			return ErrBehind
 		}
 		if err != nil {
 			return err
 		}
-		if there && above(seen, now.Epoch, now.Seq) || past(before, now) {
+		if there && past(seen, now) || past(before, now) || past(lost, now) {
 			r.found(ctx, name, true)
 			return ErrBehind
 		}
@@ -163,9 +171,30 @@ func (r *Reader) WriteHead(ctx context.Context, name string) error {
 				continue
 			}
 		}
+		r.compared(name, lost)
 		r.found(ctx, name, false)
 		return nil
 	}
+}
+
+// stored reads the state of a name from the database.
+func (r *Reader) stored(ctx context.Context, name string) (h signed.Head, err error) {
+	err = r.base.DB.QueryOne(ctx, rq.Weak, r.sql(`SELECT s.epoch, s.seq, k.kid FROM {p}state s JOIN {p}signing_key k ON k.epoch = s.epoch
+		WHERE s.name = ?`, name), &h.Epoch, &h.Seq, &h.Kid)
+	return h, err
+}
+
+// noTables tells whether the database refused a statement because the keeper's tables are gone. Only an answer of the
+// database counts: one that cannot be reached says nothing about its tables.
+func (r *Reader) noTables(ctx context.Context, refused error) bool {
+	var refusal *rq.SQLError
+	if !errors.As(refused, &refusal) {
+		return false
+	}
+	var tables int
+	err := r.base.DB.QueryOne(ctx, rq.Weak, r.sql(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND
+		name IN ('{p}state', '{p}signing_key')`), &tables)
+	return err == nil && tables < 2
 }
 
 func (r *Reader) swap(ctx context.Context, name string, exists bool, old, next string) (bool, error) {

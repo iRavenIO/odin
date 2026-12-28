@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -20,6 +21,7 @@ import (
 
 	odin "github.com/iRavenIO/odin"
 	"github.com/iRavenIO/odin/internal/config"
+	"github.com/iRavenIO/odin/internal/domain"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/resources"
 	"github.com/iRavenIO/odin/internal/store"
@@ -798,4 +800,41 @@ func TestInstaller_OnlyHeimdallAndOdin(t *testing.T) {
 	a := i.finish(t)
 	require.Equal(t, 200, a.Status, a.Body)
 	require.Equal(t, "installed", i.published(t).State.State)
+}
+
+// Vör has no release yet: only an installation that names it is told of it or waits for it in an upgrade.
+func TestInstallation_VorOnlyWhenItIsNamed(t *testing.T) {
+	r, _ := begun(t)
+	r.keepProduct(t, "vor")
+	require.NoError(t, r.svc.Declare(t.Context(), domain.Declaration{Product: "vor", Release: "1.0.0",
+		Settings: []domain.Def{def("vor.test.on", "bool", "true")}}))
+	asked := 0
+	told := func(products ...string) (on, waited []string) {
+		t.Helper()
+		// Another release each time, because the progress of one is remembered for a while.
+		asked++
+		_, err := r.db.Exec(t.Context(), rq.Stmt{SQL: "UPDATE odin_install SET upgrading_to = ? WHERE tenant_id = ?",
+			Args: []any{fmt.Sprintf("9.0.%d", asked), r.env.Tenant}})
+		require.NoError(t, err)
+		r.svc.Publisher.Products = products
+		a := r.ask(t, r.owner, "GET", "/odin/v1/install", "")
+		require.Equal(t, 200, a.Status, a.Body)
+		var body config.Installation
+		require.NoError(t, json.Unmarshal([]byte(a.Body), &body))
+		require.NotNil(t, body.Upgrade)
+		for _, s := range body.Upgrade.Services {
+			waited = append(waited, s.Product)
+		}
+		return body.Products, waited
+	}
+	on, waited := told()
+	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "yggdrasil", "draupnir"}, on)
+	require.Contains(t, waited, "odin")
+	require.NotContains(t, waited, "vor")
+	on, waited = told("heimdall", "odin", "saga")
+	require.Equal(t, []string{"heimdall", "odin", "saga"}, on)
+	require.NotContains(t, waited, "vor")
+	on, waited = told("heimdall", "odin", "vor")
+	require.Equal(t, []string{"heimdall", "odin", "vor"}, on)
+	require.Contains(t, waited, "vor")
 }

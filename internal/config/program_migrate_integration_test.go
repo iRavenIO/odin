@@ -4,6 +4,7 @@ package config_test
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -25,6 +26,8 @@ func TestMigrate_MakesTheStreamOfVor_ASecondRunChangesNothing(t *testing.T) {
 	defer nc.Close()
 	js, err := jetstream.New(nc)
 	require.NoError(t, err)
+	t.Setenv("ODIN_PRODUCTS", "")
+	require.NoError(t, os.Unsetenv("ODIN_PRODUCTS"))
 	migrated := func() *jetstream.StreamInfo {
 		t.Helper()
 		require.NoError(t, app.Migrate(ctx))
@@ -41,4 +44,8 @@ func TestMigrate_MakesTheStreamOfVor_ASecondRunChangesNothing(t *testing.T) {
 	two := migrated()
 	require.Equal(t, one.Config, two.Config)
 	require.Equal(t, one.Created, two.Created, "it was not made anew")
+	t.Setenv("ODIN_PRODUCTS", "odin,heimdall,vor")
+	three := migrated()
+	require.Equal(t, one.Config, three.Config)
+	require.Equal(t, one.Created, three.Created)
 }

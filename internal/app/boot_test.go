@@ -26,8 +26,8 @@ func TestBoot_NameAndProducts(t *testing.T) {
 	t.Setenv("ODIN_NAME", "north")
 	b, err := readBoot()
 	require.NoError(t, err)
-	require.Equal(t, install.Products, b.products)
-	require.Empty(t, b.named, "every stream is made, also that of a product that Products does not have yet")
+	require.Equal(t, install.Default, b.products)
+	require.Empty(t, b.named, "every stream is made, also that of a product that has no release yet")
 	require.Equal(t, []string{"north_odin", "north_huginn", "north_saga"}, (&app{boot: b}).traceDatabases())
 
 	t.Setenv("ODIN_PRODUCTS", "saga, odin")
@@ -36,6 +36,11 @@ func TestBoot_NameAndProducts(t *testing.T) {
 	require.Equal(t, []string{"heimdall", "odin", "saga"}, b.products)
 	require.Equal(t, b.products, b.named)
 	require.Equal(t, []string{"north_odin", "north_saga"}, (&app{boot: b}).traceDatabases())
+	t.Setenv("ODIN_PRODUCTS", "odin,heimdall,vor")
+	b, err = readBoot()
+	require.NoError(t, err)
+	require.Equal(t, []string{"heimdall", "odin", "vor"}, b.products)
+	require.Equal(t, b.products, b.named)
 	for _, bad := range []string{"", "odin,", "loki", "Saga"} {
 		t.Setenv("ODIN_PRODUCTS", bad)
 		_, err = readBoot()

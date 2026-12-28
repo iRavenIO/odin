@@ -94,8 +94,8 @@ func readBoot() (boot, error) {
 	if b.name, wrong = instance.Parse(name); wrong != nil {
 		return b, wrong
 	}
-	// Without the list every product is on. An empty list is a mistake, and not everything.
-	b.products = install.Products
+	// Without the list every product that has a release is on. An empty list is a mistake, and not everything.
+	b.products = install.Default
 	if list, set := os.LookupEnv("ODIN_PRODUCTS"); set {
 		if b.products, wrong = install.ParseProducts(list); wrong != nil {
 			return b, wrong

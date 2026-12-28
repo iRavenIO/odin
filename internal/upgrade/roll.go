@@ -21,6 +21,7 @@ var Services = map[string][]string{
 	"huginn":   {"gateway", "catalog", "meter", "jobs"},
 	"saga":     {"ingest", "query", "evals"},
 	"muninn":   {"store", "data", "index"},
+	"vor":      {"ingest", "query"},
 }
 
 // Service is how many copies of a service run, and how many of them run the new release.

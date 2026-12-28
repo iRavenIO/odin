@@ -21,6 +21,7 @@ import (
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/blob"
 	"github.com/iRavenIO/odin/pkg/cache"
+	"github.com/iRavenIO/odin/pkg/install"
 	"github.com/iRavenIO/odin/pkg/testkit"
 	"github.com/iRavenIO/odin/pkg/version"
 )
@@ -618,4 +619,12 @@ func TestCopiesPastTheirTimeGoWithoutAnUpgrade(t *testing.T) {
 	o = fill()
 	require.NoError(t, Expire(t.Context(), o, row, now))
 	require.ElementsMatch(t, []string{marked, young, other}, slices.Collect(maps.Keys(o.m)))
+}
+
+func TestWaited_VorOnlyWhenItIsOn(t *testing.T) {
+	declared := []string{"heimdall", "odin", "saga", "vor"}
+	require.Equal(t, []string{"heimdall", "odin", "saga"}, Waited(declared, install.Default), "one that is not on is not asked for")
+	require.Equal(t, []string{"heimdall", "odin", "vor"}, Waited(declared, []string{"heimdall", "odin", "vor"}))
+	require.Equal(t, []string{"heimdall", "odin"}, Waited([]string{"heimdall", "odin"}, []string{"heimdall", "odin", "vor"}),
+		"one that never started is not waited for")
 }

@@ -33,7 +33,7 @@ This prints `0.0.0` unless the build set a release:
 go build -ldflags "-X github.com/iRavenIO/odin/pkg/version.Release=0.1.0" -o bin/odin ./cmd/odin
 ```
 
-A service reads its boot settings from the environment: `ODIN_NAME` (the name of the installation; `dev` on the development stack), `ODIN_BASE_URL`, `ODIN_TENANT_ID`, `ODIN_ODIN_DB_URL`, `ODIN_CACHE_URL`, `ODIN_QUEUE_URL`, `ODIN_KEYSERVICE_URL`, and either `ODIN_KEYSERVICE_TOKEN_FILE` (development) or `ODIN_KEYSERVICE_ROLE`. Optional: `ODIN_PRODUCTS` (the products that are on, separated by commas; without it all are), `ODIN_LOCKED_SETTINGS_FILE`, `ODIN_HTTP_ADDR` (`:8080`), `ODIN_INTERNAL_ADDR` (`:8081`), `ODIN_LOG_LEVEL=debug`. The file `dev/stack.env` has the values of the development stack.
+A service reads its boot settings from the environment: `ODIN_NAME` (the name of the installation; `dev` on the development stack), `ODIN_BASE_URL`, `ODIN_TENANT_ID`, `ODIN_ODIN_DB_URL`, `ODIN_CACHE_URL`, `ODIN_QUEUE_URL`, `ODIN_KEYSERVICE_URL`, and either `ODIN_KEYSERVICE_TOKEN_FILE` (development) or `ODIN_KEYSERVICE_ROLE`. Optional: `ODIN_PRODUCTS` (the products that are on, separated by commas; without it all that have a release are, which leaves out `vor`), `ODIN_LOCKED_SETTINGS_FILE`, `ODIN_HTTP_ADDR` (`:8080`), `ODIN_INTERNAL_ADDR` (`:8081`), `ODIN_LOG_LEVEL=debug`. The file `dev/stack.env` has the values of the development stack.
 
 ### Set up from a file
 

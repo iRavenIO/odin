@@ -239,10 +239,10 @@ func stamp(at int64) *string {
 	return &out
 }
 
-// products are those that are on. A publisher without a list has them all.
+// products are those that are on. A publisher without a list has the default ones.
 func (s *Service) products() []string {
 	if len(s.Publisher.Products) == 0 {
-		return install.Products
+		return install.Default
 	}
 	return s.Publisher.Products
 }

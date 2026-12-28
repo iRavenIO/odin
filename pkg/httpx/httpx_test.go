@@ -345,7 +345,8 @@ func TestIdempotency_ARenewalReachesOnlyItsOwnEntry(t *testing.T) {
 	require.Equal(t, 2, n)
 }
 
-// A database that fails, or that waits until its time is over, takes nothing from the answer in the cache.
+// The database fails, or waits until its time is over. The answer is not put into the cache, where nobody could forget it.
+// KeyStore decides whether the request may run again.
 func TestIdempotency_AnAnswerThatTheDatabaseDoesNotTake(t *testing.T) {
 	f, n := limits(), 0
 	keys := &renewed{hangs: true}
@@ -354,8 +355,16 @@ func TestIdempotency_AnAnswerThatTheDatabaseDoesNotTake(t *testing.T) {
 	call(h, "POST", "/", "", "Idempotency-Key", "k")
 	require.Positive(t, keys.time)
 	require.LessOrEqual(t, keys.time, 5*time.Second)
-	require.Equal(t, 201, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+	names, err := f.cache.Keys(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, names, 1)
+	entry, _, err := f.cache.Get(t.Context(), names[0])
+	require.NoError(t, err)
+	require.NotContains(t, entry, `"status"`)
+	require.Contains(t, entry, `"stored":true`)
 	require.Equal(t, 1, n)
+	require.Equal(t, 201, call(h, "POST", "/", "", "Idempotency-Key", "k").Code)
+	require.Equal(t, 2, n, "KeyStore gave the key again")
 }
 
 // renewed is a KeyStore that counts.

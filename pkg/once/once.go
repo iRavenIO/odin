@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,7 +18,13 @@ import (
 	"github.com/iRavenIO/odin/pkg/rq"
 )
 
-const sweepEvery = 10 * time.Minute
+const (
+	sweepEvery = 10 * time.Minute
+	// goneLife is how long a user or a thing that was forgotten is remembered, for the runs that are still at work.
+	goneLife = 24 * time.Hour
+	// batch is how many things one request to the database forgets.
+	batch = 100
+)
 
 var prefixForm = regexp.MustCompile(`^[a-z][a-z0-9_]*_$`)
 
@@ -83,7 +90,7 @@ func (k *Keeper) Take(ctx context.Context, key httpx.RequestKey, claim, life tim
 	}
 	switch {
 	case holder == run:
-		return &claimed{Keeper: k, place: key.Place, run: run, made: made, found: made != ""}, nil, nil
+		return &claimed{Keeper: k, place: key.Place, user: key.User, run: run, made: made, found: made != ""}, nil, nil
 	case request != key.Request:
 		return nil, nil, errs.New("idempotency_conflict")
 	case answer == "":
@@ -99,8 +106,8 @@ func (k *Keeper) Take(ctx context.Context, key httpx.RequestKey, claim, life tim
 // claimed is a key that this run of the handler holds.
 type claimed struct {
 	*Keeper
-	place, run, made string
-	found            bool
+	place, user, run, made string
+	found                  bool
 }
 
 type claimKey struct{}
@@ -122,12 +129,18 @@ func (c *claimed) Renew(ctx context.Context, claim time.Duration) error {
 	return err
 }
 
+// Keep keeps no answer of a user or of a thing that was forgotten while the run was at work.
 func (c *claimed) Keep(ctx context.Context, a httpx.Answer, life time.Duration) (bool, error) {
 	b, err := json.Marshal(a)
 	if err != nil {
 		return false, err
 	}
-	return c.exec(ctx, "UPDATE "+c.table+" SET answer = ?, ends_at = ? WHERE place = ? AND run = ?", string(b), c.clock.Now().Add(life).UnixMilli())
+	res, err := c.db.Exec(ctx, rq.Stmt{SQL: "UPDATE " + c.table + " SET answer = ?, ends_at = ? WHERE place = ? AND run = ? AND " +
+		"NOT EXISTS (SELECT 1 FROM " + c.table + " WHERE place IN (?, ?))",
+		Args: []any{string(b), c.clock.Now().Add(life).UnixMilli(), c.place, c.run, goneUser(c.user), goneThing(c.made)}},
+		// Without an answer the claim ends, so that a repeat need not wait.
+		rq.Stmt{SQL: "UPDATE " + c.table + " SET claimed_until = 0 WHERE place = ? AND run = ? AND answer IS NULL", Args: []any{c.place, c.run}})
+	return err == nil && len(res) == 2 && res[0].RowsAffected == 1, err
 }
 
 // Free leaves the row: it tells the next request what was made, and stops a transaction of an earlier run that is still
@@ -168,14 +181,50 @@ func TakenOver(err error) bool {
 	return rq.IsConstraint(err) && strings.Contains(err.Error(), "request_key.run")
 }
 
-// Forget removes the keys of a user, with the answers that are kept, for the deletion of an account. The cache keeps an
-// answer until its 24 hours are over.
+// goneUser and goneThing are the places of the rows that remember what was forgotten. No key has such a place.
+func goneUser(hash string) string { return "gone:user:" + hash }
+
+func goneThing(id string) string { return "gone:thing:" + httpx.UserHash(id) }
+
+func (k *Keeper) gone(place string) rq.Stmt {
+	return rq.Stmt{SQL: "INSERT INTO " + k.table + " (place, user, request, run, claimed_until, ends_at) VALUES (?, '', '', '', 0, ?) " +
+		"ON CONFLICT(place) DO UPDATE SET ends_at = excluded.ends_at", Args: []any{place, k.clock.Now().Add(goneLife).UnixMilli()}}
+}
+
+// Forget removes the keys of a user, with the answers that are kept, for the deletion of an account. A run that is still
+// at work keeps no answer afterwards. The cache holds none. Answers of other callers that tell of the user are for
+// ForgetMade. After an error, call it again.
 func (k *Keeper) Forget(ctx context.Context, user string) error {
 	if user == "" {
 		return errors.New("once: Forget needs a user")
 	}
-	_, err := k.db.Exec(ctx, rq.Stmt{SQL: "DELETE FROM " + k.table + " WHERE user = ?", Args: []any{httpx.UserHash(user)}})
+	hash := httpx.UserHash(user)
+	_, err := k.db.Exec(ctx, k.gone(goneUser(hash)), rq.Stmt{SQL: "DELETE FROM " + k.table + " WHERE user = ?", Args: []any{hash}})
 	return err
+}
+
+// ForgetMade removes the answers that tell of the things with these ids, whoever the caller was, for the deletion of
+// those things. The ids are the ones that the handlers gave to Made. The keys stay until their 24 hours are over: a
+// repeat finds the id with Found, makes nothing and answers that the thing is gone. A run that is still at work keeps no
+// answer afterwards. After an error, call it again with the same ids.
+func (k *Keeper) ForgetMade(ctx context.Context, things ...string) error {
+	if slices.Contains(things, "") {
+		return errors.New("once: ForgetMade needs ids that are not empty")
+	}
+	for some := range slices.Chunk(things, batch) {
+		stmts := make([]rq.Stmt, 0, len(some)+1)
+		args := make([]any, len(some))
+		for i, id := range some {
+			stmts, args[i] = append(stmts, k.gone(goneThing(id))), id
+		}
+		// Without a run the row is nobody's, so that the run at work cannot keep its answer.
+		stmts = append(stmts, rq.Stmt{SQL: "UPDATE " + k.table + " SET answer = NULL, run = '', claimed_until = 0 WHERE made IN (?" +
+			strings.Repeat(", ?", len(some)-1) + ")", Args: args})
+		if _, err := k.db.Exec(ctx, stmts...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Sweep removes the keys whose life is over.

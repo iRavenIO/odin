@@ -21,7 +21,7 @@ func (w *web) manager(t *testing.T, rights ...string) string {
 // A manager who has no right gets 403 on every route that asks for a permission.
 func TestManager_WithoutARight(t *testing.T) {
 	w := newDocuments(t)
-	open := []string{"GET /odin/v1/install", "GET /odin/v1/brand", "GET /odin/v1/portal", "GET /odin/v1/documents/{name}"}
+	open := []string{"GET /odin/v1/install", "GET /odin/v1/brand", "GET /odin/v1/portal", "GET /odin/v1/products", "GET /odin/v1/documents/{name}"}
 	asked := 0
 	for _, route := range config.Routes(authz.Deps{Verifier: w.issuer.Verifier()}, w.svc).Routes() {
 		if route.Rule.AllowAnonymous || route.Rule.AllowUser || route.Rule.Internal {

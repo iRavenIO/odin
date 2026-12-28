@@ -6,6 +6,7 @@ Writes the cache entries that other services read, and keeps them there. Other s
 |---|---|
 | `settings.go` | The entry `odin:settings:<product>`: which value wins, sealing secrets, writing |
 | `install.go` | The entry `odin:install`, and the bodies of the public routes in `odin:brand` and `odin:portal` |
+| `products.go` | The entry `odin:products`: which optional products are on, and the settings that only the deployment sets |
 | `upkeep.go` | `Run` writes every entry again each minute, so that an emptied cache heals |
 
 ## Use

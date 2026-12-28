@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/iRavenIO/odin/internal/publish"
+	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/httpx"
 )
 
@@ -34,4 +35,19 @@ func (s *Service) brand(w http.ResponseWriter, r *http.Request) error {
 
 func (s *Service) portal(w http.ResponseWriter, r *http.Request) error {
 	return s.served(w, r, publish.PortalKey)
+}
+
+// optional says which optional products are on. A client that enforces policy believes a false that it read, so an entry
+// that is missing or damaged is a fault here and is not written again by the request, as those of served are.
+func (s *Service) optional(w http.ResponseWriter, r *http.Request) error {
+	entry, ok, err := s.Cache.Get(r.Context(), publish.ProductsKey)
+	if err != nil {
+		return err
+	}
+	all, whole := publish.ReadProducts(entry)
+	if !ok || !whole {
+		return errs.New("cache_unavailable")
+	}
+	w.Header().Set("Cache-Control", "max-age=300")
+	return httpx.JSON(w, http.StatusOK, all)
 }

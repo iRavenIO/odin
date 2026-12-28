@@ -29,6 +29,7 @@ func Routes(d authz.Deps, s *Service) *authz.Router {
 	rt.Handle("POST /odin/v1/install/finish", s.finish, authz.Rule{Permission: save}, open)
 	rt.Handle("GET /odin/v1/brand", s.brand, anyone, open)
 	rt.Handle("GET /odin/v1/portal", s.portal, anyone, open)
+	rt.Handle("GET /odin/v1/products", s.optional, anyone, open)
 	rt.Handle("GET /odin/v1/settings", s.list, authz.Rule{Permission: read, Narrow: read}, open)
 	rt.Handle("GET /odin/v1/settings/{name}", s.get, authz.Rule{Permission: read, Narrow: read}, open)
 	rt.Handle("PUT /odin/v1/settings/{name}", s.put, authz.Rule{Permission: write, Narrow: write}, open)

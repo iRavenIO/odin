@@ -69,7 +69,7 @@ func sameEntry(a, b store.Installation) bool {
 	return errX == nil && errY == nil && a == b && finishing(x) == finishing(y)
 }
 
-// Public writes the bodies of the two public routes. Before Odin's settings are declared it writes nothing.
+// Public writes the bodies of the public routes brand and portal, and the entry with the optional products. Before Odin's settings are declared it writes nothing.
 func (p *Publisher) Public(ctx context.Context) error {
 	all, err := p.Effective(ctx, "odin")
 	if err != nil {
@@ -99,5 +99,13 @@ func (p *Publisher) Public(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	on, err := products(all)
+	if err != nil || on == nil {
+		return err
+	}
+	b, err := json.Marshal(on)
+	if err != nil {
+		return err
+	}
+	return p.Cache.Set(ctx, ProductsKey, string(b), 0)
 }

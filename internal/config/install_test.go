@@ -21,7 +21,7 @@ import (
 // The routes that are open while the installation is not set up.
 var openRoutes = []string{
 	"GET /odin/v1/install", "POST /odin/v1/install/check-address", "GET /odin/v1/install/ping",
-	"POST /odin/v1/install/steps/{step}", "POST /odin/v1/install/finish", "GET /odin/v1/brand", "GET /odin/v1/portal",
+	"POST /odin/v1/install/steps/{step}", "POST /odin/v1/install/finish", "GET /odin/v1/brand", "GET /odin/v1/portal", "GET /odin/v1/products",
 	"GET /odin/v1/settings", "GET /odin/v1/settings/{name}", "PUT /odin/v1/settings/{name}", "DELETE /odin/v1/settings/{name}",
 	"GET /odin/v1/resources", "POST /odin/v1/resources/{name}/test", "PUT /odin/v1/resources/{name}",
 }

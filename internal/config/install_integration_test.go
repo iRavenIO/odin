@@ -509,6 +509,65 @@ func TestPublicRoutes_BrandAndPortal(t *testing.T) {
 	require.Contains(t, i.ask(t, "", "GET", "/odin/v1/brand", "").Body, `"name":"Acme"`)
 }
 
+func TestPublicRoutes_Products(t *testing.T) {
+	const name, route = "odin.forseti.enabled", "/odin/v1/products"
+	i, _ := begun(t)
+	ctx := context.Background()
+	answers := func(on string) {
+		t.Helper()
+		a := i.ask(t, "", "GET", route, "")
+		require.Equal(t, 200, a.Status, a.Body)
+		require.Equal(t, "max-age=300", a.Header.Get("Cache-Control"))
+		require.JSONEq(t, `{"forseti":{"enabled":`+on+`}}`, a.Body)
+		b, _, err := i.cache.Get(ctx, publish.EntryKey("odin"))
+		require.NoError(t, err)
+		var e publish.Entry
+		require.NoError(t, json.Unmarshal([]byte(b), &e))
+		require.Equal(t, on == "true", e.Values[name].Value)
+	}
+	away := func() {
+		t.Helper()
+		was, _, err := i.cache.Get(ctx, publish.ProductsKey)
+		require.NoError(t, err)
+		require.NoError(t, i.cache.Del(ctx, publish.ProductsKey))
+		for _, broken := range []string{"", "nonsense", "{}", `{"forseti":{}}`} {
+			if broken != "" {
+				require.NoError(t, i.cache.Set(ctx, publish.ProductsKey, broken, 0))
+			}
+			for range 2 {
+				a := i.ask(t, "", "GET", route, "")
+				require.Equal(t, 503, a.Status, a.Body)
+				require.NotContains(t, a.Body, "enabled")
+				require.Empty(t, a.Header.Get("Cache-Control"))
+			}
+		}
+		require.NoError(t, i.cache.Set(ctx, publish.ProductsKey, was, 0))
+	}
+	answers("false")
+	away()
+
+	refused := func() {
+		t.Helper()
+		for method, body := range map[string]string{"PUT": `{"value":true,"if_version":0}`, "DELETE": ""} {
+			a := i.ask(t, i.owner, method, "/odin/v1/settings/"+name+"?if_version=0", body)
+			require.Equal(t, 409, a.Status, a.Body)
+			require.Contains(t, a.Body, "setting_locked")
+		}
+	}
+	refused()
+	// A row that came there in another way does not count.
+	_, err := i.store.Put(ctx, name, "true", "usr_a", 0)
+	require.NoError(t, err)
+	require.NoError(t, i.pub.Publish(ctx, "odin"))
+	answers("false")
+
+	i.pub.Locked = publish.Locked{name: json.RawMessage("true")}
+	require.NoError(t, i.pub.Publish(ctx, "odin"))
+	answers("true")
+	refused()
+	away()
+}
+
 // An upgrade brings the new default to who never set a colour. A colour that was set stays, the old default too.
 func TestBrand_DefaultAfterAnUpgrade(t *testing.T) {
 	i, _ := begun(t)

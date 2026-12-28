@@ -185,7 +185,7 @@ func (s *Service) writable(r *http.Request) (domain.Def, error) {
 	if err != nil {
 		return def, err
 	}
-	if _, ok := s.Publisher.Locked[def.Name]; ok {
+	if s.Publisher.SetByDeployment(def.Name) {
 		return def, errs.New("setting_locked")
 	}
 	// A manager holds the right for this very setting, so what an admin may write is open to them.

@@ -126,7 +126,7 @@ func (p *Publisher) definitions(ctx context.Context, product string) ([]domain.D
 }
 
 // Effective is every setting of a product's entry with the value that wins: the locked one, else the written one,
-// else the default.
+// else the default. A setting that only the deployment sets has no written one.
 func (p *Publisher) Effective(ctx context.Context, product string) ([]Effective, error) {
 	defs, err := p.definitions(ctx, product)
 	if err != nil {
@@ -146,6 +146,8 @@ func (p *Publisher) Effective(ctx context.Context, product string) ([]Effective,
 				return nil, fmt.Errorf("publish: the locked value of %s does not fit its definition: %w", d.Name, err)
 			}
 			e.Value, e.Locked, e.IsSet = v, true, true
+		} else if ofDeployment(d.Name) {
+			e.Locked = true
 		} else if written {
 			if d.Type == "secret" {
 				var s Sealed

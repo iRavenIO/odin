@@ -152,6 +152,7 @@ func (r *rig) keepProduct(t *testing.T, p string) {
 	if p == "odin" {
 		keep(t, r.cache, publish.BrandKey)
 		keep(t, r.cache, publish.PortalKey)
+		keep(t, r.cache, publish.ProductsKey)
 	}
 }
 

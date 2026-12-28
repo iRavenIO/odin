@@ -1,12 +1,7 @@
 package httpx
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -227,6 +222,8 @@ type Limits struct {
 	Clock   clock.Clock
 	Proxies int
 	Caller  func(ctx context.Context) CallerInfo
+	// Keys keeps each Idempotency-Key in the service's database too; nil leaves it to the cache alone.
+	Keys KeyStore
 }
 
 func (l Limits) subject(r *http.Request) (CallerInfo, string) {
@@ -288,181 +285,4 @@ func (l Limits) RateLimit(scope string, perMinute int) func(http.Handler) http.H
 			next.ServeHTTP(w, r)
 		})
 	}
-}
-
-const (
-	idemLife    = 24 * time.Hour
-	idemMaxBody = 64 << 10
-)
-
-type idemEntry struct {
-	State    string      `json:"state"`
-	BodyHash string      `json:"body_hash"`
-	Status   int         `json:"status,omitempty"`
-	Header   http.Header `json:"header,omitempty"`
-	Body     []byte      `json:"body,omitempty"`
-}
-
-// Idempotency answers a repeated request that carries the same Idempotency-Key with the first answer. With a
-// Counter, that one reads the body of such a request; only the first that is not nil counts.
-func (l Limits) Idempotency(maxBody int64, count ...Counter) func(http.Handler) http.Handler {
-	if maxBody <= 0 {
-		maxBody = MaxBody
-	}
-	read := Counter(readBody)
-	if len(count) > 0 && count[0] != nil {
-		read = count[0]
-	}
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if len(r.Header.Values("Idempotency-Key")) == 0 {
-				next.ServeHTTP(w, r)
-				return
-			}
-			if err := l.idempotent(w, r, next, maxBody, read); err != nil {
-				WriteError(w, r, err)
-			}
-		})
-	}
-}
-
-// readBody is the Counter of a route that counts nothing.
-func readBody(_ http.ResponseWriter, r *http.Request, most int64) ([]byte, *http.Request, func(), error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, most+1))
-	if err != nil {
-		return nil, nil, nil, errs.New("invalid_request")
-	}
-	return body, r, func() {}, nil
-}
-
-func (l Limits) idempotent(w http.ResponseWriter, r *http.Request, next http.Handler, maxBody int64, read Counter) error {
-	key := r.Header.Get("Idempotency-Key")
-	if len(key) < 1 || len(key) > 128 || strings.ContainsFunc(key, func(c rune) bool { return c < '!' || c > '~' }) {
-		return Invalid("Idempotency-Key")
-	}
-	body, r, end, err := read(w, r, maxBody)
-	if err != nil {
-		return err
-	}
-	defer end()
-	if int64(len(body)) > maxBody {
-		return errs.New("invalid_request", map[string]any{"max_bytes": maxBody})
-	}
-	r.Body = io.NopCloser(bytes.NewReader(body))
-
-	c, who := l.subject(r)
-	// An application and the user's own pages do not share answers.
-	if c.App != "" {
-		who += "+" + c.App
-	}
-	place := cache.Key(l.Product, "idem", who, hash([]byte(key)))
-	// The route is part of what must be the same: one key used on two routes is a conflict, not an answer.
-	sum := hash([]byte(r.Method+" "+r.URL.RequestURI()+"\n"), body)
-	running, err := json.Marshal(idemEntry{State: "running", BodyHash: sum})
-	if err != nil {
-		return err
-	}
-	first, err := l.Cache.SetNX(r.Context(), place, string(running), idemLife)
-	if err != nil {
-		return err
-	}
-	if !first {
-		return l.replay(w, r, place, sum)
-	}
-
-	// The caller may be gone by now; the entry must be settled all the same.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), time.Hour)
-	defer cancel()
-	rec := &keeper{recorder: recorder{ResponseWriter: w}}
-	settled := false
-	defer func() {
-		if !settled { // the handler panicked
-			_ = l.Cache.Del(ctx, place)
-		}
-	}()
-	next.ServeHTTP(rec, r)
-	settled = true
-	status := rec.status
-	if status == 0 {
-		status = http.StatusOK
-	}
-	if status >= 500 || status == http.StatusTooManyRequests || status == StatusCallerLeft {
-		_ = l.Cache.Del(ctx, place)
-		return nil
-	}
-	e := idemEntry{State: "done", BodyHash: sum, Status: status, Header: http.Header{}, Body: rec.kept.Bytes()}
-	for name, v := range w.Header() {
-		if name != http.CanonicalHeaderKey(requestHeader) && name != "Set-Cookie" && name != "Date" {
-			e.Header[name] = v
-		}
-	}
-	if rec.tooLarge {
-		e.Body = nil
-		e.Header = http.Header{}
-		if v := w.Header().Get("Location"); v != "" {
-			e.Header.Set("Location", v)
-		}
-	}
-	done, err := json.Marshal(e)
-	if err == nil {
-		err = l.Cache.Set(ctx, place, string(done), idemLife)
-	}
-	if err != nil {
-		logx.Event(ctx, "idempotency.not_kept", logx.ErrorKind("cache"))
-	}
-	return nil
-}
-
-func (l Limits) replay(w http.ResponseWriter, r *http.Request, place, sum string) error {
-	inProgress := errs.New("idempotency_conflict", map[string]any{"reason": "in_progress"})
-	raw, ok, err := l.Cache.Get(r.Context(), place)
-	if err != nil {
-		return err
-	}
-	if !ok { // the first request failed between our two looks
-		return inProgress
-	}
-	var e idemEntry
-	if err := json.Unmarshal([]byte(raw), &e); err != nil {
-		return err
-	}
-	if e.BodyHash != sum {
-		return errs.New("idempotency_conflict")
-	}
-	if e.State != "done" {
-		return inProgress
-	}
-	for name, v := range e.Header {
-		w.Header()[name] = v
-	}
-	w.WriteHeader(e.Status)
-	_, _ = w.Write(e.Body)
-	return nil
-}
-
-func hash(parts ...[]byte) string {
-	h := sha256.New()
-	for _, p := range parts {
-		h.Write(p)
-	}
-	return hex.EncodeToString(h.Sum(nil))
-}
-
-// keeper keeps a copy of the answer while it is sent.
-type keeper struct {
-	recorder
-	kept     bytes.Buffer
-	tooLarge bool
-}
-
-func (k *keeper) Write(b []byte) (int, error) {
-	if !k.tooLarge {
-		if k.kept.Len()+len(b) > idemMaxBody {
-			k.tooLarge = true
-			k.kept.Reset()
-		} else {
-			k.kept.Write(b)
-		}
-	}
-	return k.recorder.Write(b)
 }

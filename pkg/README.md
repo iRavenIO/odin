@@ -9,6 +9,7 @@ The packages every Odin service shares. One way to do a thing lives here: one cl
 | [`authz`](authz/README.md) | Registers routes and decides who may call them |
 | [`credential`](credential/README.md) | Finds out who is calling |
 | [`httpx`](httpx/README.md) | The form of answers and lists, and the middleware |
+| [`once`](once/README.md) | Keeps an `Idempotency-Key` with what its request made |
 | [`errs`](errs/README.md) | The error codes |
 | [`signed`](signed/README.md) | Signs documents for clients, and checks them |
 | [`signed/keeper`](signed/keeper/README.md) | Keeps the key that a product signs them with |

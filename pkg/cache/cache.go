@@ -5,6 +5,7 @@ package cache
 import (
 	"context"
 	"crypto/tls"
+	_ "embed" // ifsame.lua
 	"errors"
 	"maps"
 	"net/url"
@@ -266,6 +267,27 @@ func (c *client) Run(ctx context.Context, s *Script, keys []string, args ...any)
 		return nil, nil
 	}
 	return v, fault(err)
+}
+
+//go:embed ifsame.lua
+var ifSameText string
+
+// IfSame is the script of SetIf and DelIf. It is exported for a Client that runs no Lua, such as testkit's.
+var IfSame = NewScript(ifSameText)
+
+// SetIf writes a value only if the key still holds was, in one step, and tells whether it did.
+func SetIf(ctx context.Context, c Client, key, was, value string, life time.Duration) (bool, error) {
+	if life < time.Millisecond {
+		return false, errors.New("cache: SetIf needs a life")
+	}
+	v, err := c.Run(ctx, IfSame, []string{key}, was, life.Milliseconds(), value)
+	return v == int64(1), err
+}
+
+// DelIf removes a key only if it still holds was, in one step, and tells whether it did.
+func DelIf(ctx context.Context, c Client, key, was string) (bool, error) {
+	v, err := c.Run(ctx, IfSame, []string{key}, was, int64(0), "")
+	return v == int64(1), err
 }
 
 func (c *client) Ping(ctx context.Context) error { return fault(c.r.Ping(ctx).Err()) }

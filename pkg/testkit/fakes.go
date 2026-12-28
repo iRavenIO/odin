@@ -31,7 +31,7 @@ func (c *FakeClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c
 // Add moves the clock.
 func (c *FakeClock) Add(d time.Duration) { c.mu.Lock(); defer c.mu.Unlock(); c.t = c.t.Add(d) }
 
-// FakeCache is a cache in memory. It does not run scripts: what depends on one is an integration test.
+// FakeCache is a cache in memory. Of scripts it knows only cache.IfSame: what depends on another is an integration test.
 type FakeCache struct {
 	clock *FakeClock
 	mu    sync.Mutex
@@ -196,9 +196,25 @@ func (f *FakeCache) SMembers(ctx context.Context, key string) (out []string, err
 	return
 }
 
-// Run refuses.
-func (f *FakeCache) Run(context.Context, *cache.Script, []string, ...any) (any, error) {
-	return nil, errors.New("testkit: a script needs the development stack")
+// Run does what cache.SetIf and cache.DelIf ask for, and refuses every other script.
+func (f *FakeCache) Run(ctx context.Context, s *cache.Script, keys []string, args ...any) (any, error) {
+	if s != cache.IfSame {
+		return nil, errors.New("testkit: a script needs the development stack")
+	}
+	done := int64(0)
+	err := f.do(ctx, func() error {
+		if e, ok := f.live(keys[0]); !ok || e.value != args[0] {
+			return nil
+		}
+		done = 1
+		if life := args[1].(int64); life > 0 {
+			f.m[keys[0]] = entry{value: args[2].(string), until: f.end(time.Duration(life) * time.Millisecond)}
+		} else {
+			delete(f.m, keys[0])
+		}
+		return nil
+	})
+	return done, err
 }
 
 // Ping answers unless the cache is down.

@@ -5,8 +5,9 @@ The conventions every route follows: the form of an answer, of an error and of a
 | File | What it does |
 |---|---|
 | `httpx.go` | `HandlerFunc`, `Decode`, `JSON`, `Invalid`, pages and cursors, `Chain` |
-| `middleware.go` | Recover, request id, log, installed, origin, rate limits, idempotency |
-| `options.go` | What a route may ask for: `Idempotent`, `Cookie`, `Rate`, `OpenDuringInstall`, `Body`, `CountBody`, `OtherOrigins` |
+| `middleware.go` | Recover, request id, log, installed, origin, rate limits |
+| `idempotency.go` | A repeated request with the same `Idempotency-Key` |
+| `options.go` | What a route may ask for: `Idempotent`, `ShownOnce`, `Cookie`, `Rate`, `OpenDuringInstall`, `Body`, `CountBody`, `OtherOrigins` |
 | `origins.go` | scripts of other origins: the published list, the preflight and the headers |
 | `metrics.go` | `Metrics`: the answer of `/metrics` in the Prometheus text form. `Split` adds a counter with one label of fixed words |
 
@@ -41,7 +42,8 @@ A route is closed to scripts of other origins. To open one, register it with `ht
 - `Decode` refuses unknown fields.
 - A list takes `cursor` and `limit` (50, at most 200).
 - The limits for one minute are 600 per caller and 60 per address.
-- A request with `Idempotency-Key` gets the first answer again for 24 hours.
+- A request with `Idempotency-Key` gets the first answer again for 24 hours. The cache keeps it, and with `Limits.Keys` the database too: see [`pkg/once`](../once/README.md).
+- A request that broke off holds its key for one more minute. After that a repeat runs again.
 - Logs and metrics name the route pattern, never the path.
 
 ## Test

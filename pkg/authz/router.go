@@ -64,7 +64,7 @@ func (rt *Router) Handle(pattern string, h httpx.HandlerFunc, rule Rule, opts ..
 	// An answer kept for a caller is given again only if that caller may still call the route.
 	m = append(m, Require(rule))
 	if o.Idempotent {
-		m = append(m, rt.deps.Idempotency(o.MaxBody, o.CountBody))
+		m = append(m, rt.deps.IdempotencyOf(o))
 	}
 	mux := rt.public
 	if rule.Internal {

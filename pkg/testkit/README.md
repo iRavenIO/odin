@@ -29,7 +29,7 @@ Most other packages here. The tests of Odin, Heimdall, Huginn, Saga and Muninn u
 - `testkit.Stack` looks for `dev/stack.env` in the folders above the test, and for `odin/dev/stack.env`, so a service finds the stack of an `odin` that was cloned beside it. Without it the test is skipped. A skipped test is not a pass.
 - `Name` of the stack is `ODIN_NAME` in `stack.env`, or `dev` without one.
 - `ODIN_STACK_PARTS`, such as `rqlite,cache`, names the parts that run. A test that needs another is skipped.
-- The fake cache runs no script.
+- The fake cache runs no script but `cache.IfSame`.
 - `Stop` and `Start` of a part run `docker compose`. Such a test runs alone. `Prepare` runs a part that prepares the stack again, and stops nothing.
 
 ## Test

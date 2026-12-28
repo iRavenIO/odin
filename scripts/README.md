@@ -6,6 +6,7 @@ Checks that are run at a release.
 |---|---|
 | `check-release.sh` | Refuses a tag whose number does not say what the release does to stored forms |
 | `check_release_test.go` | Tests the script on repositories it makes |
+| `up_test.go` | Tests how [`dev/up.sh`](../dev/README.md) pulls its images, with a `docker` of its own |
 
 ## Use
 

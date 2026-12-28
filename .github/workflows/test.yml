@@ -46,8 +46,9 @@ jobs:
         run: |
           set -a; . dev/stack.env; set +a
           go run ./cmd/odin migrate
-      - run: make itest
-      - run: make ftest
+      # The stack is there, so a skipped test is a failure. Those that may be skipped are in scripts/may-skip.txt.
+      - run: scripts/no-skips.sh make itest
+      - run: scripts/no-skips.sh make ftest
       - name: What the stack said
         if: failure()
         run: docker compose -f dev/compose.yaml logs --tail 200

@@ -71,6 +71,8 @@ const (
 
 // Caller is who is calling.
 type Caller struct {
+	// Client is, for a token, the application that it was made for. For a key it is the key client (kcl_...) that the key
+	// belongs to, which outlives the key, and empty without one. It never gives a permission.
 	Tenant, Kind, User, Role, Client, Session, Key, RequestID string
 	Groups, Scopes                                            []string
 	Attrs                                                     map[string]string
@@ -361,6 +363,8 @@ type record struct {
 	ExpiresAt *int64   `json:"expires_at"`
 	// Maker is the user who made the key. A record that an older release wrote has none: the maker is unknown.
 	Maker string `json:"maker"`
+	// Client is the key client that the key belongs to. Whatever is no id of one is read as none: it never refuses a key.
+	Client json.RawMessage `json:"client"`
 }
 
 // recordLife is how long a key's record may be kept in memory.
@@ -395,6 +399,10 @@ func (v *Verifier) key(ctx context.Context, raw string, actFor []string) (Caller
 		return Caller{}, or(err, refused)
 	}
 	c := Caller{Kind: Key, Key: rec.KeyID, Scopes: rec.Scopes, Maker: rec.Maker}
+	var client string
+	if json.Unmarshal(rec.Client, &client) == nil && ids.Valid(client, "kcl") {
+		c.Client = client
+	}
 	if rec.User != nil {
 		c.User, c.Groups = *rec.User, rec.Groups
 	}

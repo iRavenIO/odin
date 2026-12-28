@@ -108,7 +108,8 @@ func TestSetup_FromTheFileToInstalled(t *testing.T) {
 
 	// A fault of the file is told before anything is made.
 	settings := plan["settings"].(map[string]any)
-	for name, wrong := range map[string]any{token: "a-secret-in-the-file", "odin.brand.color": "a-wrong-color", "huginn.test.unknown": 1, first: false} {
+	for name, wrong := range map[string]any{token: "a-secret-in-the-file", "odin.brand.color": "a-wrong-color", "huginn.test.unknown": 1, first: false,
+		"odin.forseti.enabled": true} {
 		was, had := settings[name]
 		settings[name] = wrong
 		err := run()

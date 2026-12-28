@@ -292,7 +292,7 @@ func (s *Service) checkPlan(ctx context.Context, p *Plan) error {
 		return refuse("key_service_warning_read must be true: without the data of the key service, or without the " +
 			"secret that unseals it, nothing that was sealed can be opened again, so both must be kept safe")
 	}
-	locked := func(name string) bool { _, ok := s.Publisher.Locked[name]; return ok }
+	locked := s.Publisher.SetByDeployment
 	for name, fields := range p.Resources {
 		sh, ok := shapes[name]
 		if !ok || sh.kind == boot {

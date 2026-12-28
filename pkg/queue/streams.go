@@ -30,7 +30,7 @@ type Stream struct {
 // README of this package.
 var Streams = []Stream{
 	{Name: "EVENTS", Subjects: []string{"odin.heimdall.>", "odin.odin.>", "odin.huginn.>", "odin.saga.>", "odin.muninn.>",
-		"odin.vor.>"}, Kept: 14 * 24 * time.Hour, MaxBytes: 4 << 30},
+		"odin.vor.>", "odin.forseti.>"}, Kept: 14 * 24 * time.Hour, MaxBytes: 4 << 30},
 	{Name: "MAIL", Subjects: []string{"odin.cmd.mail.>"}, Kept: time.Hour, MaxBytes: 64 << 20, Commands: true},
 	{Name: "TRACE", Subjects: []string{"odin.cmd.saga.>"}, Kept: 24 * time.Hour, MaxBytes: 2 << 30, Commands: true,
 		Product: "saga"},

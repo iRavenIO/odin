@@ -10,6 +10,7 @@ The outside systems an Odin service needs while it is being developed, as one Do
 | `down.sh` | Stops the stack. With `-v` the data is deleted too |
 | `stack.env` | The addresses a service or a test uses, with their development values |
 | `keyservice.token` | The development token of the key service |
+| `forseti-effective.token`, `forseti-documents.token` | The development tokens of Forseti's two services, each with the rights of its policy |
 | [`init/`](init/README.md) | What is prepared after the start |
 
 ## Use
@@ -36,7 +37,7 @@ It needs Docker with Compose and `curl`.
 
 ## Depends on this
 
-The integration tests of Odin, Heimdall, Huginn, Saga and Muninn. They find the stack through [`pkg/testkit`](../pkg/testkit/README.md).
+The integration tests of Odin, Heimdall, Huginn, Saga, Muninn and Forseti. They find the stack through [`pkg/testkit`](../pkg/testkit/README.md).
 
 ## Rules
 

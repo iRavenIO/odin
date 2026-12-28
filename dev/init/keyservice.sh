@@ -1,5 +1,5 @@
 #!/bin/sh
-# Development only. Waits for the key service, turns on transit and makes one key per product and purpose, and one policy per product.
+# Development only. Waits for the key service, turns on transit and makes one key per product and purpose, one policy per product, and two for Forseti.
 set -e
 n=0
 until bao status >/dev/null 2>&1; do
@@ -8,7 +8,7 @@ until bao status >/dev/null 2>&1; do
   sleep 1
 done
 if ! bao secrets list | grep -q '^transit/'; then bao secrets enable transit; fi
-for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-mail-address
+for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-forseti-signing odin-mail-address
 do
   if ! bao read "transit/keys/$key" >/dev/null 2>&1; then bao write -f "transit/keys/$key" >/dev/null; fi
 done
@@ -18,10 +18,17 @@ done
 rule() { printf 'path "transit/%s/%s" { capabilities = ["update"] }\n' "$1" "$2"; }
 own() { rule encrypt "$1"; rule decrypt "$1"; }
 { own odin-odin-settings; own odin-mail-address
-  for p in heimdall huginn saga muninn vor; do rule encrypt "odin-$p-settings"; done; } | bao policy write odin-odin - >/dev/null
+  for p in heimdall huginn saga muninn vor forseti; do rule encrypt "odin-$p-settings"; done; } | bao policy write odin-odin - >/dev/null
 { own odin-heimdall-secrets; own odin-heimdall-signing; rule decrypt odin-heimdall-settings; rule encrypt odin-mail-address; } | bao policy write odin-heimdall - >/dev/null
 { own odin-huginn-providers; rule decrypt odin-huginn-settings; rule encrypt odin-mail-address; } | bao policy write odin-huginn - >/dev/null
 { rule decrypt odin-saga-settings; rule encrypt odin-mail-address; } | bao policy write odin-saga - >/dev/null
 { own odin-muninn-spaces; rule decrypt odin-muninn-settings; rule encrypt odin-mail-address; } | bao policy write odin-muninn - >/dev/null
 { own odin-vor-streams; own odin-vor-receipt; rule decrypt odin-vor-settings; rule encrypt odin-mail-address; } | bao policy write odin-vor - >/dev/null
-echo "transit keys and policies ready"
+# Forseti has a policy for each of its two services, because only one of them may open the signing key.
+{ own odin-forseti-signing; rule decrypt odin-forseti-settings; } | bao policy write odin-forseti-effective - >/dev/null
+rule decrypt odin-forseti-settings | bao policy write odin-forseti-documents - >/dev/null
+for p in forseti-effective forseti-documents
+do
+  if ! bao token lookup "odin-dev-$p" >/dev/null 2>&1; then bao token create -id="odin-dev-$p" -policy="odin-$p" >/dev/null; fi
+done
+echo "transit keys, policies and tokens ready"

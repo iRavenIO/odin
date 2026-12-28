@@ -32,6 +32,7 @@ var reserved = map[string]string{
 	"saga":               "the first word of the keys of Saga in the installation that has no prefix",
 	"muninn":             "the first word of the keys of Muninn in the installation that has no prefix",
 	"vor":                "the first word of the keys of Vör in the installation that has no prefix",
+	"forseti":            "the first word of the keys of Forseti in the installation that has no prefix",
 	"rustfsadmin":        "the built-in administrator of RustFS",
 	"minioadmin":         "the built-in administrator of MinIO",
 	"all":                "a word of ClickHouse for every user or role",

@@ -166,15 +166,18 @@ func (e *Env) Stop(name string) {
 // Start starts a part that was stopped.
 func (e *Env) Start(name string) { e.t.Helper(); e.compose("start", name) }
 
-func (e *Env) compose(verb, name string) {
+// Prepare runs again one of the parts that prepare the stack, "keyservice-init" for example, and waits for its end.
+func (e *Env) Prepare(name string) { e.t.Helper(); e.compose("run", "--rm", "--no-deps", name) }
+
+func (e *Env) compose(args ...string) {
 	e.t.Helper()
 	if _, own := os.LookupEnv("ODIN_STACK_PARTS"); own {
-		e.t.Skip("NOT RUN: the stack was not started by compose, so a part cannot be stopped")
+		e.t.Skip("NOT RUN: the stack was not started by compose, so compose cannot reach its parts")
 	}
-	cmd := exec.Command("docker", "compose", "-f", "compose.yaml", verb, name)
+	cmd := exec.Command("docker", append([]string{"compose", "-f", "compose.yaml"}, args...)...)
 	cmd.Dir = e.dev
 	if out, err := cmd.CombinedOutput(); err != nil {
-		e.t.Fatalf("docker compose %s %s: %v\n%s", verb, name, err, out)
+		e.t.Fatalf("docker compose %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 }
 

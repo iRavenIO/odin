@@ -20,6 +20,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/iRavenIO/odin/pkg/cache"
 	"github.com/iRavenIO/odin/pkg/httpx"
 	"github.com/iRavenIO/odin/pkg/logx"
 	"github.com/iRavenIO/odin/pkg/rq"
@@ -75,14 +76,24 @@ type rig struct {
 	sealer *spy
 	clock  *testkit.FakeClock
 	prefix string
+	cache  cache.Client
+
+	members keeper.Members
+	mu      sync.Mutex
+	behind  []bool
+	epochs  []keeper.Epoch
+	// lost is what OnEpoch answers.
+	lost error
 }
+
+func (r *rig) headKey(name string) string { return cache.Key("signedtest", r.prefix, name) }
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	e := testkit.Stack(t)
 	s, err := sealer.OpenWithTokenFile(e.Var("ODIN_KEYSERVICE_URL"), e.KeyServiceTokenFile(), e.Name())
 	require.NoError(t, err)
-	r := &rig{t: t, env: e, db: e.DB(), sealer: &spy{Sealer: s}, clock: testkit.Clock(time.Unix(start, 0))}
+	r := &rig{t: t, env: e, db: e.DB(), sealer: &spy{Sealer: s}, clock: testkit.Clock(time.Unix(start, 0)), cache: e.Cache(), members: keeper.NoMembers()}
 	r.prefix = r.tables("signedtest_")
 	return r
 }
@@ -102,6 +113,9 @@ func (r *rig) tables(prefix string) string {
 	_, err = r.db.Exec(r.t.Context(), stmts...)
 	require.NoError(r.t, err)
 	r.t.Cleanup(func() {
+		for _, name := range []string{"main", "second"} {
+			require.NoError(r.t, r.cache.Del(context.Background(), cache.Key("signedtest", prefix, name)))
+		}
 		for _, table := range []string{"signing_key", "epoch", "state"} {
 			_, err := r.db.Exec(context.Background(), rq.Stmt{SQL: "DROP TABLE " + prefix + table})
 			require.NoError(r.t, err)
@@ -111,7 +125,19 @@ func (r *rig) tables(prefix string) string {
 }
 
 func (r *rig) config() keeper.Config {
-	return keeper.Config{ReaderConfig: keeper.ReaderConfig{DB: r.db, Prefix: r.prefix, Names: []string{"main", "second"}},
+	return keeper.Config{ReaderConfig: keeper.ReaderConfig{DB: r.db, Prefix: r.prefix, Cache: r.cache, Members: r.members,
+		Names: map[string]string{"main": r.headKey("main"), "second": r.headKey("second")},
+		OnBehind: func(_ context.Context, behind bool) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.behind = append(r.behind, behind)
+		}},
+		Keep: time.Hour, OnEpoch: func(_ context.Context, began keeper.Epoch) error {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.epochs = append(r.epochs, began)
+			return r.lost
+		},
 		Sealer: r.sealer, Clock: r.clock, SealKey: "odin-signed-test", Issuer: issuer, Tenant: r.env.Tenant, IDPrefix: "tsk"}
 }
 
@@ -296,8 +322,8 @@ func TestSign_TheKeyDoesNotOpen(t *testing.T) {
 func TestSign_AKeyOfAnotherRow(t *testing.T) {
 	r := newRig(t)
 	r.open()
-	other := *r
-	other.prefix = r.tables("signedother_")
+	other := &rig{t: t, env: r.env, db: r.db, sealer: r.sealer, clock: r.clock, cache: r.cache, members: r.members}
+	other.prefix = other.tables("signedother_")
 	other.open()
 	_, err := r.db.Exec(t.Context(), rq.Stmt{SQL: "UPDATE " + r.prefix + "signing_key SET sealed_private = (SELECT sealed_private FROM " +
 		other.prefix + "signing_key)"})
@@ -330,8 +356,8 @@ func TestKeeper_NoPrivateKeyInClear(t *testing.T) {
 func TestKeeper_TwoPrefixesDoNotSeeEachOther(t *testing.T) {
 	r := newRig(t)
 	a := r.open()
-	other := *r
-	other.prefix = r.tables("signedother_")
+	other := &rig{t: t, env: r.env, db: r.db, sealer: r.sealer, clock: r.clock, cache: r.cache, members: r.members}
+	other.prefix = other.tables("signedother_")
 	b := other.open()
 	require.Equal(t, 1, r.count("signing_key"))
 	require.Equal(t, 1, other.count("signing_key"))

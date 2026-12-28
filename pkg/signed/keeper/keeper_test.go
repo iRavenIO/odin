@@ -15,6 +15,8 @@ import (
 	"github.com/iRavenIO/odin/pkg/clock"
 	"github.com/iRavenIO/odin/pkg/rq"
 	"github.com/iRavenIO/odin/pkg/sealer"
+	"github.com/iRavenIO/odin/pkg/signed"
+	"github.com/iRavenIO/odin/pkg/testkit"
 )
 
 func TestTables_OnlyAPrefix(t *testing.T) {
@@ -49,10 +51,12 @@ func oneKey(t *testing.T) *rq.DB {
 		if err != nil {
 			t.Error(err)
 		}
-		answer := `{"results":[{"rows_affected":0},{"rows_affected":0}]}`
+		answer := `{"results":[{"rows_affected":0}]}`
 		switch asked := string(b); {
 		case strings.Contains(asked, "COUNT(*)"):
 			answer = `{"results":[{"columns":["n"],"types":["integer"],"values":[[1]]}]}`
+		case strings.Contains(asked, "JOIN"):
+			answer = `{"results":[{"columns":["epoch","seq","kid"],"types":["integer","integer","text"],"values":[[1,0,"kid"]]}]}`
 		case strings.Contains(asked, "sealed_private"):
 			answer = `{"results":[{"columns":["id","epoch","kid","sealed_private"],"types":["text","integer","text","text"],"values":[["tsk_1",1,"kid","sealed"]]}]}`
 		}
@@ -64,13 +68,19 @@ func oneKey(t *testing.T) *rq.DB {
 	return db
 }
 
-func whole(db *rq.DB) Config {
-	return Config{ReaderConfig: ReaderConfig{DB: db, Prefix: "thing_", Names: []string{"main", "second"}}, Sealer: refusing{}, Clock: clock.System{},
-		SealKey: "key", Issuer: "https://odin.example.com/thing", Tenant: "tnt_a", IDPrefix: "tsk"}
+// whole has a cache with the head that the database asks for, so nothing is written.
+func whole(t *testing.T, db *rq.DB) Config {
+	t.Helper()
+	c := testkit.Cache(testkit.Clock(time.Unix(1, 0)))
+	require.NoError(t, c.Set(t.Context(), "thing:live:main", `{"epoch":1,"kid":"kid","seq":0,"v":1}`, 0))
+	return Config{ReaderConfig: ReaderConfig{DB: db, Prefix: "thing_", Names: map[string]string{"main": "thing:live:main"},
+		Cache: c, Members: NoMembers(), OnBehind: func(context.Context, bool) {}},
+		Sealer: refusing{}, Clock: clock.System{}, SealKey: "key", Issuer: "https://odin.example.com/thing", Tenant: "tnt_a",
+		IDPrefix: "tsk", Keep: time.Hour, OnEpoch: func(context.Context, Epoch) error { return nil }}
 }
 
 func TestSign_ASealerThatRefuses(t *testing.T) {
-	k, err := Open(t.Context(), whole(oneKey(t)))
+	k, err := Open(t.Context(), whole(t, oneKey(t)))
 	require.NoError(t, err)
 	_, err = k.Sign(t.Context(), "thing+jws", Document{Name: "main", IssuedAt: 1, Expires: 2, Body: []byte("{}")}, 1, 0)
 	require.ErrorIs(t, err, ErrKeyClosed)
@@ -79,12 +89,12 @@ func TestSign_ASealerThatRefuses(t *testing.T) {
 
 // A caller that left says nothing about the key service.
 func TestSign_ACallerThatLeft(t *testing.T) {
-	k, err := Open(t.Context(), whole(oneKey(t)))
+	k, err := Open(t.Context(), whole(t, oneKey(t)))
 	require.NoError(t, err)
 	k.tried = time.Time{}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = k.key(ctx)
+	_, err = k.key(ctx, "kid")
 	require.ErrorIs(t, err, context.Canceled)
 	require.True(t, k.tried.IsZero())
 }
@@ -94,7 +104,14 @@ func TestOpen_NothingForgottenPasses(t *testing.T) {
 		"database":   func(c *Config) { c.DB = nil },
 		"prefix":     func(c *Config) { c.Prefix = "" },
 		"names":      func(c *Config) { c.Names = nil },
-		"empty name": func(c *Config) { c.Names = []string{"main", ""} },
+		"empty name": func(c *Config) { c.Names[""] = "thing:live:" },
+		"head":       func(c *Config) { c.Names["main"] = "" },
+		"one head":   func(c *Config) { c.Names["second"] = c.Names["main"] },
+		"cache":      func(c *Config) { c.Cache = nil },
+		"members":    func(c *Config) { c.Members = Members{} },
+		"on behind":  func(c *Config) { c.OnBehind = nil },
+		"on epoch":   func(c *Config) { c.OnEpoch = nil },
+		"keep":       func(c *Config) { c.Keep = 0 },
 		"sealer":     func(c *Config) { c.Sealer = nil },
 		"clock":      func(c *Config) { c.Clock = nil },
 		"seal key":   func(c *Config) { c.SealKey = "" },
@@ -102,10 +119,45 @@ func TestOpen_NothingForgottenPasses(t *testing.T) {
 		"tenant":     func(c *Config) { c.Tenant = "" },
 		"id prefix":  func(c *Config) { c.IDPrefix = "tsk_" },
 	} {
-		c := whole(oneKey(t))
+		c := whole(t, oneKey(t))
 		forget(&c)
 		k, err := Open(t.Context(), c)
 		require.Error(t, err, name)
 		require.Nil(t, k, name)
+	}
+}
+
+func TestMembers_TheirNames(t *testing.T) {
+	values := func(context.Context, string) (map[string]any, error) { return nil, nil }
+	require.NoError(t, WithMembers(values, "keys").check())
+	for name, m := range map[string]Members{
+		"no names":     WithMembers(values),
+		"no function":  WithMembers(nil, "keys"),
+		"an empty one": WithMembers(values, ""),
+		"one twice":    WithMembers(values, "keys", "keys"),
+		"kid":          WithMembers(values, "kid"),
+		"epoch":        WithMembers(values, "epoch"),
+	} {
+		require.Error(t, m.check(), name)
+	}
+}
+
+func TestStart_WhatItRefuses(t *testing.T) {
+	k, err := Open(t.Context(), whole(t, oneKey(t)))
+	require.NoError(t, err)
+	_, err = k.Start(t.Context(), signed.Restored, 0, "usr_a", "r1", Hook{})
+	require.ErrorIs(t, err, ErrNoHook)
+	_, err = k.Start(t.Context(), signed.Restored, 0, "usr_a", "r1", WithHook())
+	require.ErrorIs(t, err, ErrNoHook)
+	for name, start := range map[string]func() (Epoch, error){
+		"first":       func() (Epoch, error) { return k.Start(t.Context(), signed.First, 0, "usr_a", "r1", NoHook()) },
+		"no reason":   func() (Epoch, error) { return k.Start(t.Context(), "", 0, "usr_a", "r1", NoHook()) },
+		"epoch above": func() (Epoch, error) { return k.Start(t.Context(), signed.Stolen, 9, "usr_a", "r1", NoHook()) },
+		"below 0":     func() (Epoch, error) { return k.Start(t.Context(), signed.Restored, -1, "usr_a", "r1", NoHook()) },
+		"no actor":    func() (Epoch, error) { return k.Start(t.Context(), signed.Stolen, 0, "", "r1", NoHook()) },
+		"no request":  func() (Epoch, error) { return k.Start(t.Context(), signed.Stolen, 0, "usr_a", "", NoHook()) },
+	} {
+		_, err := start()
+		require.Error(t, err, name)
 	}
 }

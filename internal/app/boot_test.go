@@ -27,12 +27,14 @@ func TestBoot_NameAndProducts(t *testing.T) {
 	b, err := readBoot()
 	require.NoError(t, err)
 	require.Equal(t, install.Products, b.products)
+	require.Empty(t, b.named, "every stream is made, also that of a product that Products does not have yet")
 	require.Equal(t, []string{"north_odin", "north_huginn", "north_saga"}, (&app{boot: b}).traceDatabases())
 
 	t.Setenv("ODIN_PRODUCTS", "saga, odin")
 	b, err = readBoot()
 	require.NoError(t, err)
 	require.Equal(t, []string{"heimdall", "odin", "saga"}, b.products)
+	require.Equal(t, b.products, b.named)
 	require.Equal(t, []string{"north_odin", "north_saga"}, (&app{boot: b}).traceDatabases())
 	for _, bad := range []string{"", "odin,", "loki", "Saga"} {
 		t.Setenv("ODIN_PRODUCTS", bad)

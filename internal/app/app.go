@@ -56,6 +56,8 @@ type boot struct {
 	name                                       instance.Name
 	// products are those that are on.
 	products []string
+	// named are the products of ODIN_PRODUCTS. Without the list it is empty, and migrate makes every stream.
+	named []string
 }
 
 func readBoot() (boot, error) {
@@ -98,6 +100,7 @@ func readBoot() (boot, error) {
 		if b.products, wrong = install.ParseProducts(list); wrong != nil {
 			return b, wrong
 		}
+		b.named = b.products
 	}
 	return b, nil
 }
@@ -199,7 +202,7 @@ func Migrate(ctx context.Context) error {
 		return err
 	}
 	logx.Event(ctx, "migrate.rqlite", logx.Count(len(applied)))
-	if err := a.queue.EnsureStreams(ctx, a.products...); err != nil {
+	if err := a.queue.EnsureStreams(ctx, a.named...); err != nil {
 		return err
 	}
 	for _, name := range a.queue.OldForm() {

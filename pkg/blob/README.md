@@ -4,7 +4,7 @@ Reads and writes the object store (S3 protocol). Every object lies under `<tenan
 
 | File | What it does |
 |---|---|
-| `blob.go` | `Open`, `Put`, `PutIfAbsent`, `Get`, `GetRange`, `Delete`, `List`, `Presign`, `PresignPut`, `Refusal` |
+| `blob.go` | `Open`, `Put`, `PutIfAbsent`, `Get`, `GetRange`, `Delete`, `List`, `Presign`, `PresignPut`, `Versions`, `Refusal` |
 
 ## Use
 
@@ -32,12 +32,16 @@ err = store.Put(ctx, "media/one", strings.NewReader("hello"), 5)
 - A fault is `store_unavailable`. The store's own words are dropped; `Refusal` gives its code and status.
 - `PutIfAbsent` needs a known size. Some stores do not honour the condition.
 - `List` returns at most 1,000 objects.
+- In a bucket with versions, `Delete` leaves the old version there. `Versions` tells whether the bucket keeps them: true when versioning is enabled or suspended, false when it was never set or the store does not know the call (status 501). Any other error is returned.
 
 ## Test
 
 ```sh
 go test ./pkg/blob
+go test -tags=integration ./pkg/blob
 ```
+
+The second needs the development stack. It makes a bucket of its own and removes it.
 
 ## Not finished
 

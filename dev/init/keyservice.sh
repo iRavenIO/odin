@@ -8,7 +8,7 @@ until bao status >/dev/null 2>&1; do
   sleep 1
 done
 if ! bao secrets list | grep -q '^transit/'; then bao secrets enable transit; fi
-for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-brokkr-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-forseti-signing odin-brokkr-signing odin-brokkr-bundles odin-mail-address
+for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-brokkr-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-forseti-signing odin-brokkr-signing odin-brokkr-bundles odin-signed-test odin-mail-address
 do
   if ! bao read "transit/keys/$key" >/dev/null 2>&1; then bao write -f "transit/keys/$key" >/dev/null; fi
 done

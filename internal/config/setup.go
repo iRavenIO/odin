@@ -534,14 +534,14 @@ func (s *Service) setupResource(ctx context.Context, p *Plan, name string, given
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishWrite)
 	defer cancel()
-	changes, err := s.save(ctx, t, notes, setupBy)
+	events, err := s.save(ctx, t, notes, setupActor)
 	if err != nil {
 		return told(name, err)
 	}
 	if err := s.republish(ctx, domain.Def{Name: full(name, ""), Product: "odin"}); err != nil {
 		return err
 	}
-	s.tellResource(ctx, name, changes, setupActor)
+	s.tell(ctx, events)
 	now, err := s.snapshot(ctx, name)
 	if err != nil {
 		return err
@@ -628,8 +628,8 @@ func (s *Service) setupSettings(ctx context.Context, p *Plan, product string, va
 		return err
 	}
 	var (
-		writes  []store.Write
-		changes []Change
+		writes []store.Write
+		events []queue.Message
 	)
 	for _, one := range all {
 		row, written := rows[one.def.Name]
@@ -645,7 +645,6 @@ func (s *Service) setupSettings(ctx context.Context, p *Plan, product string, va
 		w := store.Write{Name: one.def.Name, Value: string(one.value), IfVersion: row.Version}
 		change := Change{Name: w.Name, Version: row.Version + 1, Old: one.old, New: one.value}
 		if one.def.Type == "secret" {
-			change.Old, change.New = nil, nil
 			var text string
 			if json.Unmarshal(one.value, &text) != nil {
 				return told("a setting", domain.Invalid(w.Name, "type"))
@@ -657,10 +656,14 @@ func (s *Service) setupSettings(ctx context.Context, p *Plan, product string, va
 				return err
 			}
 		}
-		writes, changes = append(writes, w), append(changes, change)
+		event, err := s.changed(one.def, setupActor, change)
+		if err != nil {
+			return err
+		}
+		writes, events = append(writes, w), append(events, event)
 	}
 	if len(writes) > 0 {
-		if err := s.Store.PutAll(ctx, writes, setupBy); err != nil {
+		if err := s.Store.PutAll(ctx, writes, setupBy, events...); err != nil {
 			return fmt.Errorf("setup: the settings of %s: %w", product, err)
 		}
 	}
@@ -672,11 +675,8 @@ func (s *Service) setupSettings(ctx context.Context, p *Plan, product string, va
 	if err := s.republish(ctx, def); err != nil {
 		return err
 	}
-	for _, change := range changes {
-		err = errors.Join(err, s.Queue.Publish(ctx, Changed, setupActor, announced(change)))
-	}
-	if err != nil {
-		return s.say("the settings of " + product + " are written, but the queue did not take the news of it")
+	if s.send(ctx, events) != nil {
+		return s.say("the settings of " + product + " are written; the news of it waits for the queue")
 	}
 	return nil
 }

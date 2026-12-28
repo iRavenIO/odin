@@ -24,6 +24,13 @@ import (
 // statement's conditions are judged by SQLite itself and nothing is shared with another test.
 func database(t *testing.T) *rq.DB {
 	t.Helper()
+	out, err := rq.Open(serve(t))
+	require.NoError(t, err)
+	return out
+}
+
+func serve(t *testing.T) string {
+	t.Helper()
 	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "d.sqlite"))
 	require.NoError(t, err)
 	db.SetMaxOpenConns(1)
@@ -37,34 +44,51 @@ func database(t *testing.T) *rq.DB {
 			return
 		}
 		var results []any
+		tx, err := db.BeginTx(r.Context(), nil)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		failed := false
 		for _, s := range stmts {
 			args := s[1:]
 			for i, a := range args {
-				if n, ok := a.(json.Number); ok {
-					args[i], _ = n.Int64()
+				switch a := a.(type) {
+				case json.Number:
+					args[i], _ = a.Int64()
+				case []any: // the bytes of a blob
+					b := make([]byte, len(a))
+					for j, n := range a {
+						n, _ := n.(json.Number).Int64()
+						b[j] = byte(n)
+					}
+					args[i] = b
 				}
 			}
 			if strings.Contains(r.URL.Path, "query") {
-				results = append(results, query(r, db, s[0].(string), args))
+				results = append(results, query(r, tx, s[0].(string), args))
 				continue
 			}
-			res, err := db.ExecContext(r.Context(), s[0].(string), args...)
+			res, err := tx.ExecContext(r.Context(), s[0].(string), args...)
 			if err != nil {
-				results = append(results, map[string]any{"error": err.Error()})
-				continue
+				results, failed = append(results, map[string]any{"error": err.Error()}), true
+				break
 			}
 			n, _ := res.RowsAffected()
 			results = append(results, map[string]any{"rows_affected": n})
 		}
+		if !failed && tx.Commit() != nil {
+			http.Error(w, "commit", http.StatusInternalServerError)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
 	}))
 	t.Cleanup(s.Close)
-	out, err := rq.Open(s.URL)
-	require.NoError(t, err)
-	return out
+	return s.URL
 }
 
-func query(r *http.Request, db *sql.DB, text string, args []any) any {
+func query(r *http.Request, db *sql.Tx, text string, args []any) any {
 	rows, err := db.QueryContext(r.Context(), text, args...)
 	if err != nil {
 		return map[string]any{"error": err.Error()}

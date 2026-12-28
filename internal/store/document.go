@@ -6,6 +6,7 @@ import (
 
 	"github.com/iRavenIO/odin/internal/domain"
 	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/queue"
 	"github.com/iRavenIO/odin/pkg/rq"
 )
 
@@ -66,21 +67,28 @@ func (s *Store) DocumentContent(ctx context.Context, name string, version int64)
 	return content, true, rows.Scan(&content)
 }
 
+// NextVersion is the version that PutDocument writes.
+func NextVersion(ifVersion, above int64) int64 { return max(ifVersion, above) + 1 }
+
 // PutDocument writes the version after ifVersion, or after above when that is larger. The content nil empties the
 // document. It answers false when this same write was made before: it is safe to send twice.
-func (s *Store) PutDocument(ctx context.Context, d Document, by string, ifVersion, above int64) (Document, bool, error) {
-	next := max(ifVersion, above) + 1
+func (s *Store) PutDocument(ctx context.Context, d Document, by string, ifVersion, above int64, events ...queue.Message) (Document, bool, error) {
+	next := NextVersion(ifVersion, above)
 	var content any
 	if !d.Empty {
 		content = d.Content
 	}
-	res, err := s.DB.Exec(ctx,
+	stmts, err := s.with(
 		rq.Stmt{SQL: "INSERT INTO odin_document (tenant_id, name, version, media_type, size, content, updated_by, updated_at) " +
 			"SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COALESCE(MAX(version), 0) FROM odin_document WHERE name = ?) = ?",
-			Args: []any{s.Tenant, d.Name, next, d.MediaType, int64(len(d.Content)), content, by, s.Clock.Now().UnixMilli(), d.Name, ifVersion}},
+			Args: []any{s.Tenant, d.Name, next, d.MediaType, int64(len(d.Content)), content, by, s.Clock.Now().UnixMilli(), d.Name, ifVersion}}, events)
+	if err != nil {
+		return Document{}, false, err
+	}
+	res, err := s.DB.Exec(ctx, append(stmts,
 		rq.Stmt{SQL: "DELETE FROM odin_document WHERE name = ? AND version NOT IN " +
 			"(SELECT version FROM odin_document WHERE name = ? ORDER BY version DESC LIMIT ?)",
-			Args: []any{d.Name, d.Name, int64(domain.DocumentVersions)}})
+			Args: []any{d.Name, d.Name, int64(domain.DocumentVersions)}})...)
 	if err != nil {
 		return Document{}, false, err
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/iRavenIO/odin/internal/config"
 	"github.com/iRavenIO/odin/internal/events"
 	"github.com/iRavenIO/odin/internal/mail"
+	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/resources"
 	"github.com/iRavenIO/odin/internal/store"
@@ -445,6 +446,7 @@ func (a *app) record(metrics *httpx.Metrics) (*authz.Router, []func(context.Cont
 			return hooks.Deliver(ctx, a.queue, events.WorkStream, events.DeliverConsumer)
 		},
 		func(ctx context.Context) error { hooks.KeepDisabling(ctx); return nil },
+		func(ctx context.Context) error { outbox.Keep(ctx, hooks.Store, a.queue); return nil },
 		func(ctx context.Context) error {
 			return alerts.Run(ctx, a.queue, events.AlertConsumer, events.AlertSubjects, odin.Settings.Ready)
 		},

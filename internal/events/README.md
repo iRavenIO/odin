@@ -68,6 +68,7 @@ func verify(secret string, h http.Header, body []byte, now time.Time) bool {
 
 ## Rules
 
+- The event of a changed or switched off webhook, and its alert, are written with the change. This service sends what waits in the database every ten seconds, also for `config` (`internal/outbox`).
 - A batch is acknowledged only after its insert. If the insert fails, the whole batch comes again. The queue keeps events for 14 days.
 - A repeated message has the same id, time and type. The store merges such rows, and every read uses `FINAL`.
 - A message that cannot be read, or that the table cannot hold, is ended and counted (`odin_events_malformed_total`). The others go on.

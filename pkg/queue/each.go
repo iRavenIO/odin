@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/nats-io/nats.go/jetstream"
@@ -20,6 +21,18 @@ func (c *Conn) PublishAs(ctx context.Context, subject, id string, actor Actor, d
 	m.ID = id
 	return c.send(ctx, subject, m)
 }
+
+// ErrTooLarge says that the queue takes no message of this size, now or later.
+var ErrTooLarge = errors.New("queue: the message is too large")
+
+// tooLarge is told as a queue that is away, as every message that was not taken.
+type tooLarge struct{ error }
+
+func (e *tooLarge) Unwrap() []error { return []error{e.error, ErrTooLarge} }
+
+// Send sends a message of Envelope as it is, with its id and its time, and waits until the queue has kept it. It is for
+// a message that was kept elsewhere first and may be sent again.
+func (c *Conn) Send(ctx context.Context, m Message) error { return c.send(ctx, "odin."+m.Type, m) }
 
 // ConsumeEach handles up to workers messages at once until ctx ends, each acknowledged by itself, so that a slow
 // one holds up no other. The handler answers 0 to end a message, or how long to leave it, as Later does. It must

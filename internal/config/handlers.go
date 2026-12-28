@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/authz"
@@ -241,32 +242,67 @@ func (s *Service) repeated(ctx context.Context, def domain.Def, value json.RawMe
 	return s.same(ctx, def, row, value)
 }
 
-// store writes a value. It answers false when the write was already made.
-func (s *Service) store(ctx context.Context, def domain.Def, value json.RawMessage, by string, ifVersion int64) (bool, error) {
-	done, err := s.repeated(ctx, def, value, by, ifVersion)
+// store writes a value and answers its event, or nothing when the write was already made.
+func (s *Service) store(ctx context.Context, def domain.Def, old, value json.RawMessage, by queue.Actor, ifVersion int64) ([]queue.Message, error) {
+	done, err := s.repeated(ctx, def, value, by.ID, ifVersion)
 	if err != nil || done {
-		return false, err
+		return nil, err
+	}
+	event, err := s.changed(def, by, Change{Name: def.Name, Version: ifVersion + 1, Old: old, New: value})
+	if err != nil {
+		return nil, err
 	}
 	stored := string(value)
 	if def.Type == "secret" {
 		var text string
 		if err := json.Unmarshal(value, &text); err != nil {
-			return false, domain.Invalid(def.Name, "type")
+			return nil, domain.Invalid(def.Name, "type")
 		}
 		plain := []byte(text)
 		defer clear(plain)
 		if stored, err = s.Publisher.SealSecret(ctx, def.Name, plain); err != nil {
-			return false, err
+			return nil, err
 		}
 	}
-	if _, err := s.Store.Put(ctx, def.Name, stored, by, ifVersion); err != nil {
+	if _, err := s.Store.Put(ctx, def.Name, stored, by.ID, ifVersion, event); err != nil {
 		// Another copy of the program may have taken the same write in between.
-		if done, again := s.repeated(ctx, def, value, by, ifVersion); again == nil && done {
-			return false, nil
+		if done, again := s.repeated(ctx, def, value, by.ID, ifVersion); again == nil && done {
+			return nil, nil
 		}
-		return false, err
+		return nil, err
 	}
-	return true, nil
+	return []queue.Message{event}, nil
+}
+
+// changed is the event of a changed setting. It says of a secret only that it changed.
+func (s *Service) changed(def domain.Def, by queue.Actor, change Change) (queue.Message, error) {
+	if def.Type == "secret" {
+		change.Old, change.New = nil, nil
+	}
+	return s.Store.Event(Changed, by, announced(change))
+}
+
+// send lets the events of a change go and sends what waits. It comes after the change is in the cache, where the other
+// services read it when they get the event.
+func (s *Service) send(ctx context.Context, events []queue.Message) error {
+	if err := s.Store.Release(ctx, events); err != nil {
+		return err
+	}
+	return outbox.Flush(ctx, s.Store, s.Queue)
+}
+
+// tell is send for a caller that is not told of a queue that is away: the change stands, and its events wait in the
+// database.
+func (s *Service) tell(ctx context.Context, events []queue.Message) {
+	if err := s.send(ctx, events); err != nil {
+		logx.Event(ctx, "events.waiting", logx.ErrorKind("queue"))
+	}
+}
+
+// who is the caller as an event names it.
+func who(ctx context.Context) queue.Actor {
+	c := credential.From(ctx)
+	return queue.Actor{Kind: string(c.Kind), ID: c.User}
 }
 
 func (s *Service) put(w http.ResponseWriter, r *http.Request) error {
@@ -306,13 +342,11 @@ func (s *Service) put(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	c := credential.From(r.Context())
-	wrote, err := s.store(r.Context(), def, value.Bytes(), c.User, *body.IfVersion)
+	events, err := s.store(r.Context(), def, old, value.Bytes(), who(r.Context()), *body.IfVersion)
 	if err != nil {
 		return err
 	}
-	change := Change{Name: def.Name, Version: *body.IfVersion + 1, Old: old, New: value.Bytes()}
-	return s.answerWrite(w, r, def, wrote, change)
+	return s.answerWrite(w, r, def, events)
 }
 
 func (s *Service) remove(w http.ResponseWriter, r *http.Request) error {
@@ -335,33 +369,24 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	_, held, err := s.Store.Value(r.Context(), def.Name)
+	// No row is left, so the setting is at version 0.
+	event, err := s.changed(def, who(r.Context()), Change{Name: def.Name, Old: old, New: def.Default})
 	if err != nil {
 		return err
 	}
-	if err := s.Store.Delete(r.Context(), def.Name, ifVersion); err != nil {
+	if err := s.Store.Delete(r.Context(), def.Name, ifVersion, event); err != nil {
 		return err
 	}
-	// No row is left, so the setting is at version 0.
-	return s.answerWrite(w, r, def, held, Change{Name: def.Name, Old: old, New: def.Default})
+	return s.answerWrite(w, r, def, []queue.Message{event})
 }
 
-// answerWrite publishes the entries that hold the setting and then, if this request changed something, the event.
+// answerWrite publishes the entries that hold the setting and then sends the event, if this request changed something.
 // A write that was sent again publishes the entries once more, which heals a first try that failed there.
-func (s *Service) answerWrite(w http.ResponseWriter, r *http.Request, def domain.Def, wrote bool, change Change) error {
+func (s *Service) answerWrite(w http.ResponseWriter, r *http.Request, def domain.Def, events []queue.Message) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), finishWrite)
 	defer cancel()
 	published := s.republish(ctx, def)
-	if wrote {
-		if def.Type == "secret" {
-			change.Old, change.New = nil, nil
-		}
-		c := credential.From(r.Context())
-		if err := s.Queue.Publish(ctx, Changed, queue.Actor{Kind: string(c.Kind), ID: c.User}, announced(change)); err != nil {
-			// The write stands, so the answer is not an error. The record of events misses this change.
-			logx.Event(ctx, "settings.change_not_announced", logx.ErrorKind("queue"))
-		}
-	}
+	s.tell(ctx, events)
 	if published != nil {
 		return published
 	}

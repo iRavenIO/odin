@@ -201,9 +201,7 @@ func (s *Store) GetLegalHold(ctx context.Context, key, version string) (bool, er
 // newest first. After an error it ends.
 func (s *Store) ListVersions(ctx context.Context, prefix string) iter.Seq2[Version, error] {
 	return func(yield func(Version, error) bool) {
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		for i := range s.c.ListObjects(ctx, s.bucket, minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true, WithVersions: true}) {
+		for i := range s.c.ListObjectsIter(ctx, s.bucket, minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true, WithVersions: true}) {
 			if i.Err != nil {
 				yield(Version{}, fault(i.Err))
 				return

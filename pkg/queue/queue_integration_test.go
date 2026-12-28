@@ -80,7 +80,7 @@ func TestPublish_DedupeId(t *testing.T) {
 	require.True(t, ack.Duplicate)
 }
 
-func TestPublish_EventOfForsetiIsKept(t *testing.T) {
+func TestPublish_EventsOfTheNewProductsAreKept(t *testing.T) {
 	e := testkit.Stack(t)
 	q := e.Queue()
 	require.NoError(t, q.EnsureStreams(t.Context()))
@@ -91,17 +91,18 @@ func TestPublish_EventOfForsetiIsKept(t *testing.T) {
 	require.NoError(t, err)
 	s, err := js.Stream(t.Context(), "EVENTS")
 	require.NoError(t, err)
-	subject := "odin.forseti.document.changed"
-	next := s.CachedInfo().State.LastSeq + 1
-	require.NoError(t, q.Publish(t.Context(), subject, queue.Actor{}, nil))
-	// Another test may publish on the subject at the same moment, so the test looks for its own message.
-	for {
-		m, err := s.GetMsg(t.Context(), next, jetstream.WithGetMsgSubject(subject))
-		require.NoError(t, err)
-		if strings.Contains(string(m.Data), e.Tenant) {
-			break
+	for _, subject := range []string{"odin.forseti.document.changed", "odin.brokkr.version.blocked"} {
+		next := s.CachedInfo().State.LastSeq + 1
+		require.NoError(t, q.Publish(t.Context(), subject, queue.Actor{}, nil))
+		// Another test may publish on the subject at the same moment, so the test looks for its own message.
+		for {
+			m, err := s.GetMsg(t.Context(), next, jetstream.WithGetMsgSubject(subject))
+			require.NoError(t, err, subject)
+			if strings.Contains(string(m.Data), e.Tenant) {
+				break
+			}
+			next = m.Sequence + 1
 		}
-		next = m.Sequence + 1
 	}
 }
 

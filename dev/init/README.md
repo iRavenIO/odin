@@ -4,7 +4,7 @@ The scripts that prepare the development stack after it starts. `dev/compose.yam
 
 | File | What it does |
 |---|---|
-| `keyservice.sh` | Turns on the transit engine, makes the keys, one policy per product and two for Forseti, and a token for each of Forseti's two |
+| `keyservice.sh` | Turns on the transit engine, makes the keys, one policy per product and two for Forseti and for Brokkr, and a token for each of those |
 | `cache.sh` | Gives the one cache node every slot |
 | `bucket.sh` | Makes the bucket `odin-dev` |
 | `clickhouse.sql` | Makes the databases `odin`, `huginn`, `saga` and `vor` |
@@ -26,7 +26,7 @@ The images named in `dev/compose.yaml`.
 ## Rules
 
 - Each script can run twice without harm.
-- A key is named `odin-<product>-<purpose>`. A product opens its own settings and only Odin seals them. Forseti has a policy for each of its two services: `odin-forseti-effective` may open the signing key, `odin-forseti-documents` may not. A new key is added here and to the list in `dev/check.sh`.
+- A key is named `odin-<product>-<purpose>`. A product opens its own settings and only Odin seals them. Forseti has a policy for each of its two services: `odin-forseti-effective` may open the signing key, `odin-forseti-documents` may not. So has Brokkr: `odin-brokkr-sign` may open the signing key, `odin-brokkr-library` the bundles. A new key is added here and to the list in `dev/check.sh`.
 
 ## Test
 

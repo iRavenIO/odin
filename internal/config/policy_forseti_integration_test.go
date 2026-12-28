@@ -22,14 +22,17 @@ func besideRoot(e *testkit.Env, name string) string {
 	return filepath.Join(filepath.Dir(filepath.Dir(e.KeyServiceTokenFile())), e.Var(name))
 }
 
+// with signs in to the key service with a token file of the development stack.
+func with(t *testing.T, e *testkit.Env, name string) *sealer.Sealer {
+	t.Helper()
+	s, err := sealer.OpenWithTokenFile(e.Var("ODIN_KEYSERVICE_URL"), besideRoot(e, name), e.Name())
+	require.NoError(t, err)
+	return s
+}
+
 func TestPolicyOfForseti_OneServiceOpensTheSigningKey(t *testing.T) {
 	e := testkit.Stack(t)
-	with := func(name string) *sealer.Sealer {
-		s, err := sealer.OpenWithTokenFile(e.Var("ODIN_KEYSERVICE_URL"), besideRoot(e, name), e.Name())
-		require.NoError(t, err)
-		return s
-	}
-	effective, documents := with("DEV_FORSETI_EFFECTIVE_TOKEN_FILE"), with("DEV_FORSETI_DOCUMENTS_TOKEN_FILE")
+	effective, documents := with(t, e, "DEV_FORSETI_EFFECTIVE_TOKEN_FILE"), with(t, e, "DEV_FORSETI_DOCUMENTS_TOKEN_FILE")
 	odin, heimdall := as(t, e, "odin"), as(t, e, "heimdall")
 
 	sealed, err := effective.Seal(t.Context(), "odin-forseti-signing", []byte("content"), "a")
@@ -81,16 +84,18 @@ func TestInitOfTheKeyService_ASecondRunChangesNothing(t *testing.T) {
 	}
 	state := func() map[string]any {
 		out := map[string]any{}
-		for _, key := range []string{"odin-forseti-settings", "odin-forseti-signing", "odin-heimdall-signing"} {
+		for _, key := range []string{"odin-forseti-settings", "odin-forseti-signing", "odin-brokkr-settings", "odin-brokkr-signing",
+			"odin-brokkr-bundles", "odin-heimdall-signing"} {
 			out[key] = ask(http.MethodGet, "transit/keys/"+key, nil)
 		}
-		for _, policy := range []string{"odin-odin", "odin-forseti-effective", "odin-forseti-documents"} {
+		for _, policy := range []string{"odin-odin", "odin-forseti-effective", "odin-forseti-documents", "odin-brokkr-sign", "odin-brokkr-library"} {
 			// The script writes a policy anew each time, so its time and its number change, and what it allows must not.
 			rules, _ := ask(http.MethodGet, "sys/policy/"+policy, nil)["rules"].(string)
 			require.NotEmpty(t, rules, policy)
 			out[policy] = rules
 		}
-		for _, name := range []string{"DEV_FORSETI_EFFECTIVE_TOKEN_FILE", "DEV_FORSETI_DOCUMENTS_TOKEN_FILE"} {
+		for _, name := range []string{"DEV_FORSETI_EFFECTIVE_TOKEN_FILE", "DEV_FORSETI_DOCUMENTS_TOKEN_FILE",
+			"DEV_BROKKR_SIGN_TOKEN_FILE", "DEV_BROKKR_LIBRARY_TOKEN_FILE"} {
 			token, err := os.ReadFile(besideRoot(e, name))
 			require.NoError(t, err)
 			body, err := json.Marshal(map[string]string{"token": strings.TrimSpace(string(token))})

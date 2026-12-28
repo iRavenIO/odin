@@ -30,7 +30,7 @@ Most other packages here. The tests of Odin, Heimdall, Huginn, Saga and Muninn u
 - `Name` of the stack is `ODIN_NAME` in `stack.env`, or `dev` without one.
 - `ODIN_STACK_PARTS`, such as `rqlite,cache`, names the parts that run. A test that needs another is skipped.
 - The fake cache runs no script.
-- `Stop` and `Start` of a part run `docker compose`. Such a test runs alone.
+- `Stop` and `Start` of a part run `docker compose`. Such a test runs alone. `Prepare` runs a part that prepares the stack again, and stops nothing.
 
 ## Test
 

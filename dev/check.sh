@@ -28,10 +28,22 @@ got=$(curl -s -L -G 'http://127.0.0.1:4021/db/query?level=strong' --data-urlenco
 case "$got" in *hello*) ok "rqlite: written on node 2, read on node 3";; *) bad "rqlite write and read: $got";; esac
 curl -s -L -XPOST 'http://127.0.0.1:4001/db/execute' -H 'Content-Type: application/json' -d '["DROP TABLE dev_selftest"]' >/dev/null
 
+# the small data: the database of each product answers at each of its addresses
+for p in HEIMDALL ODIN HUGINN SAGA MUNINN VOR FORSETI; do
+  addresses=$(sed -n "s/^ODIN_${p}_DB_URL=//p" stack.env | tr ',' ' ')
+  silent=""
+  if [ -z "$addresses" ]; then silent=" any address: stack.env names none"; fi
+  for address in $addresses; do
+    got=$(curl -s -L -G "$address/db/query" --data-urlencode 'q=SELECT 1 AS answered')
+    case "$got" in *answered*) ;; *) silent="$silent $address";; esac
+  done
+  if [ -z "$silent" ]; then ok "rqlite: database ODIN_${p}_DB_URL"; else bad "rqlite: database ODIN_${p}_DB_URL does not answer at$silent"; fi
+done
+
 # key service: every transit key exists; a value sealed is opened; a wrong context fails
-for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-mail-address; do
+for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-forseti-signing odin-mail-address; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "$BAO" "http://127.0.0.1:8200/v1/transit/keys/$key")
-  if [ "$code" != "200" ]; then bad "key service: key $key missing ($code)"; fi
+  if [ "$code" = "200" ]; then ok "key service: key $key"; else bad "key service: key $key missing ($code)"; fi
 done
 plain=$(printf 'selftest' | base64)
 ct=$(curl -s -H "$BAO" -XPOST "http://127.0.0.1:8200/v1/transit/encrypt/odin-odin-settings" -d "{\"plaintext\":\"$plain\"}" | grep -o '"ciphertext":"[^"]*"' | cut -d'"' -f4)

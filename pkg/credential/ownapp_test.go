@@ -41,7 +41,7 @@ func TestToken_OwnApp(t *testing.T) {
 			want := credential.Caller{Tenant: w.iss.Tenant, Kind: credential.User, User: user, Client: "cli_app", Session: ses,
 				Groups: []string{"grp_1"}}
 			if first == "true" {
-				want.Role = "owner"
+				want.Role, want.AMR = "owner", []string{"pwd"}
 			} else {
 				want.App, want.OwnApp, want.Scopes = true, own == "true", []string{"openid", "muninn.user"}
 			}

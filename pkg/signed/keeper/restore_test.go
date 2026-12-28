@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -66,9 +67,9 @@ type stack struct {
 	cache   *swapping
 	members Members
 	behind  []bool
-	asked   int
-	// drop is how many answers to a write are lost after the write was done or refused.
-	drop int
+	// asked and drop are touched by the server too, which can still be at work when the client has given up. drop is how
+	// many answers to a write are lost after the write was done or refused.
+	asked, drop atomic.Int64
 }
 
 func newStack(t *testing.T) *stack {
@@ -100,7 +101,7 @@ func (s *stack) answer(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	s.asked++
+	s.asked.Add(1)
 	tx, err := s.raw.Begin()
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -126,8 +127,8 @@ func (s *stack) answer(w http.ResponseWriter, r *http.Request) {
 	if !failed {
 		_ = tx.Commit()
 	}
-	if s.drop > 0 && strings.Contains(r.URL.Path, "execute") {
-		s.drop--
+	if s.drop.Load() > 0 && strings.Contains(r.URL.Path, "execute") {
+		s.drop.Add(-1)
 		panic(http.ErrAbortHandler)
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"results": results})
@@ -215,9 +216,9 @@ func (s *stack) open() *Keeper {
 }
 
 func (s *stack) start(k *Keeper, reason signed.Reason, above int64, request string) (Epoch, error) {
-	asked := s.asked
+	asked := s.asked.Load()
 	began, err := k.Start(s.t.Context(), reason, above, "usr_a", request, NoHook())
-	require.Less(s.t, s.asked-asked, 30, "it does not ask without end")
+	require.Less(s.t, s.asked.Load()-asked, int64(30), "it does not ask without end")
 	return began, err
 }
 
@@ -540,7 +541,7 @@ func TestLost_TheNumberOfTheNextEpoch(t *testing.T) {
 // The epoch was written and the answer lost: the same request ends the loss too. A request of the backup does not.
 func TestLost_TheSameRequestFinishes(t *testing.T) {
 	falseHead := map[string]string{"second": fmt.Sprintf(`{"v":1,"epoch":%d,"seq":0,"kid":"x"}`, int64(topmost))}
-	for _, dropped := range []int{1, 20} {
+	for _, dropped := range []int64{1, 20} {
 		t.Run(fmt.Sprint(dropped), func(t *testing.T) {
 			s := newStack(t)
 			k := s.open()
@@ -550,16 +551,16 @@ func TestLost_TheSameRequestFinishes(t *testing.T) {
 			s.setHeads(nil)
 			s.open()
 			s.setHeads(nil)
-			s.drop = dropped
+			s.drop.Store(dropped)
 			began, err := s.start(k, signed.Restored, 0, "r1")
 			if dropped > 1 {
 				require.Error(t, err, "no answer at all")
-				require.Positive(t, s.drop)
-				s.drop = 0
+				require.Positive(t, s.drop.Load())
+				s.drop.Store(0)
 				began, err = s.start(k, signed.Restored, 0, "r1")
 			}
 			require.NoError(t, err)
-			require.Zero(t, s.drop)
+			require.Zero(t, s.drop.Load())
 			require.EqualValues(t, 2, began.Epoch)
 			require.False(t, k.Behind())
 			require.NoError(t, s.signs(k))

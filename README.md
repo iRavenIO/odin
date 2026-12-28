@@ -37,7 +37,7 @@ make test
 make itest
 ```
 
-`make check` formats, vets and runs `staticcheck`. `make test` needs nothing else. `make itest` needs the development stack. `make ftest` stops parts of the stack, so run it alone.
+`make check` formats, vets and runs `staticcheck`. `make test` needs nothing else. `make itest` needs the development stack. `make ftest` stops parts of the stack, so run it alone. On GitHub the unit tests also run with the race detector (`.github/workflows/race.yml`). For one test: `go test -race -run NAME ./pkg/PACKAGE`.
 
 ## Directories
 

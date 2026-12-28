@@ -24,6 +24,8 @@ dev/down.sh
 
 It needs Docker with Compose and `curl`.
 
+`up.sh` first pulls the images that are missing. An image that is there is not pulled again, also not one with the tag `latest`. A pull that fails is tried again, five times in all with a growing wait, and each failure is shown in the words of Docker.
+
 ## What runs
 
 | System | Port on 127.0.0.1 | Holds |

@@ -10,6 +10,7 @@ The packages every Odin service shares. One way to do a thing lives here: one cl
 | [`credential`](credential/README.md) | Finds out who is calling |
 | [`httpx`](httpx/README.md) | The form of answers and lists, and the middleware |
 | [`errs`](errs/README.md) | The error codes |
+| [`signed`](signed/README.md) | Signs documents for clients, and checks them |
 
 ## Stores and outside systems
 

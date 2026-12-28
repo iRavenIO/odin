@@ -1,0 +1,58 @@
+# Takes an installation of the release before to this one, on the development stack, and back from its backup.
+# At a new minor release only the two numbers change.
+name: Upgrade
+
+on:
+  pull_request:
+    paths: ['migrations/**', 'cmd/**', 'internal/**', 'dev/**', 'pkg/migrate/**', 'pkg/version/**', 'pkg/install/**', 'pkg/queue/**',
+      'pkg/rq/**', 'pkg/cache/**', '.github/workflows/upgrade.yml']
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  FROM: 0.6.2
+  TO: 0.7.0
+
+jobs:
+  upgrade:
+    name: There and back
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read # the image of the old release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Take the program out of the released image, and build the new one
+        run: |
+          mkdir programs
+          box="$(docker create "ghcr.io/iravenio/odin-odin:$FROM")"
+          docker cp "$box:/odin" programs/old
+          docker rm "$box"
+          go build -ldflags "-X github.com/iRavenIO/odin/pkg/version.Release=$TO" -o programs/new ./cmd/odin
+      - run: dev/up.sh
+      - run: go test -count=1 -timeout 45m -v -tags=release -run TestRelease_ ./internal/upgrade
+        env:
+          ODIN_TEST_OLD: ${{ github.workspace }}/programs/old
+          ODIN_TEST_NEW: ${{ github.workspace }}/programs/new
+      - name: What the stack said
+        if: failure()
+        run: docker compose -f dev/compose.yaml logs --tail 200

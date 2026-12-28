@@ -21,6 +21,8 @@ The job that brings an installation to the next release: `odin upgrade check | b
 - `wait` and `finish` want every copy new and ready, without a break for 60 seconds.
 - Going back: before `finish`, start the old release again; nothing is lost. Once `finish` has asked for the finishing
   work, products write the new form, so only the backup leads back.
+  After the backup is loaded, remove the entry `<name>:odin:install` from the cache before the old release starts. It
+  still names the new release, and the old one refuses to start beside it.
 - A backup holds secrets in the form the database has them. It goes only to the installation's object store, is loaded
   from a temporary file (the job needs free disk for the size of the database) and holds rqlite only: not ClickHouse,
   not the files of the users, not the keys of the key service.
@@ -36,3 +38,7 @@ stopped or replaced, then run the step again with `--old-copies-checked`.
 ```sh
 go test ./internal/upgrade
 ```
+
+`release_test.go` takes an installation of the release before to this one and back, with both programs and an empty
+development stack. The workflow `upgrade.yml` runs it. At a new minor release its two numbers are changed there. It runs
+Odin alone: no other product has declared settings, so `wait` and `finish` wait for Odin only.

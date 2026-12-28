@@ -18,7 +18,7 @@ applied, err := migrate.RQLite(ctx, db, "demo", files)
 
 A service that uses the trace store is not ready while `(*TraceStore).Behind` is true. It is false for a store that does not answer.
 
-A service gives an `embed.FS`. ClickHouse files are in `migrations/clickhouse/`, with `-- +next` on a line between two statements. They write `{odin}`, `{huginn}` and `{saga}` for the databases, and the runner puts the installation's names there:
+A service gives an `embed.FS`. ClickHouse files are in `migrations/clickhouse/`, with `-- +next` on a line between two statements. They write `{odin}`, `{huginn}`, `{saga}` and `{vor}` for the databases, and the runner puts the installation's names there:
 
 ```sql
 CREATE TABLE IF NOT EXISTS {huginn}.usage (id String) ENGINE = MergeTree ORDER BY id;

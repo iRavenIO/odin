@@ -54,3 +54,21 @@ func TestTwoInstallations_OneTraceStore(t *testing.T) {
 	_, err := migrate.NewTraceStore(north, "huginn", files, asSouth, e.Cache()).Apply(ctx)
 	require.Error(t, err, "the user of one wrote into the other's database")
 }
+
+func TestClickHouse_TheDatabaseOfVor(t *testing.T) {
+	ctx, e := context.Background(), testkit.Stack(t)
+	admin := e.ClickHouse("")
+	id := ids.New("tst")
+	name, err := instance.Parse("t" + id[len(id)-14:])
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, admin.Exec(ctx, "DROP DATABASE IF EXISTS "+name.Database("vor"))) })
+	files := fstest.MapFS{"migrations/clickhouse/0001_a.sql": {Data: []byte(
+		"CREATE TABLE IF NOT EXISTS {vor}.records (v String) ENGINE = MergeTree ORDER BY v;\n-- +next\n" +
+			"INSERT INTO {vor}.records VALUES ('one')")}}
+	applied, err := migrate.ClickHouse(ctx, admin, name, "vor", files)
+	require.NoError(t, err)
+	require.Equal(t, []int{1}, applied)
+	rows, err := admin.Strings(ctx, "SELECT v, '' FROM "+name.Database("vor")+".records")
+	require.NoError(t, err)
+	require.Equal(t, [][2]string{{"one", ""}}, rows)
+}

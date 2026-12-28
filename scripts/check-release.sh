@@ -12,13 +12,14 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # The contents and the path of every migration of a commit: the .sql files, not what is written beside them. A
-# ClickHouse file is compared as it is sent, with the default database names put in for {odin}, {huginn} and {saga}.
+# ClickHouse file is compared as it is sent, with the default database names put in for {odin}, {huginn},
+# {saga} and {vor}.
 migrations() {
   git ls-tree -r "$1" -- migrations | awk -F'\t' '{ split($1, a, " "); if ($2 ~ /\.sql$/) print a[3] "\t" $2 }' |
     while IFS=$'\t' read -r blob path; do
       case "$path" in
         migrations/clickhouse/*)
-          blob="$(git cat-file blob "$blob" | sed -e 's/{odin}/odin/g' -e 's/{huginn}/huginn/g' -e 's/{saga}/saga/g' |
+          blob="$(git cat-file blob "$blob" | sed -e 's/{odin}/odin/g' -e 's/{huginn}/huginn/g' -e 's/{saga}/saga/g' -e 's/{vor}/vor/g' |
             git hash-object --stdin)" ;;
       esac
       printf '%s\t%s\n' "$blob" "$path"

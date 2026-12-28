@@ -20,7 +20,7 @@ type TraceStore struct {
 }
 
 // TraceProducts are the products that keep records in the trace store, each in a database of its own.
-var TraceProducts = []string{"odin", "huginn", "saga"}
+var TraceProducts = []string{"odin", "huginn", "saga", "vor"}
 
 // What ClickHouse answers for a database that is there already.
 const databaseExists = 82

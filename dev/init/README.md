@@ -7,7 +7,7 @@ The scripts that prepare the development stack after it starts. `dev/compose.yam
 | `keyservice.sh` | Turns on the transit engine, makes the keys and one policy per product |
 | `cache.sh` | Gives the one cache node every slot |
 | `bucket.sh` | Makes the bucket `odin-dev` |
-| `clickhouse.sql` | Makes the databases `odin`, `huginn` and `saga` |
+| `clickhouse.sql` | Makes the databases `odin`, `huginn`, `saga` and `vor` |
 
 ## Use
 

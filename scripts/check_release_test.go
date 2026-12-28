@@ -172,13 +172,13 @@ func TestNamesInBraces_AreComparedAsTheyAreSent(t *testing.T) {
 		now    string
 		status int
 	}{
-		{"CREATE TABLE {odin}.a, {huginn}.b, {saga}.c", 0},
-		{"CREATE TABLE {odin}.a, {huginn}.b, {saga}.changed", 1},
-		{"CREATE TABLE {saga}.a, {huginn}.b, {saga}.c", 1},
-		{"CREATE TABLE {other}.a, huginn.b, saga.c", 1},
+		{"CREATE TABLE {odin}.a, {huginn}.b, {saga}.c, {vor}.d", 0},
+		{"CREATE TABLE {odin}.a, {huginn}.b, {saga}.changed, {vor}.d", 1},
+		{"CREATE TABLE {saga}.a, {huginn}.b, {saga}.c, {vor}.d", 1},
+		{"CREATE TABLE {other}.a, huginn.b, saga.c, vor.d", 1},
 	} {
 		r := newRepo(t)
-		r.write(name, "CREATE TABLE odin.a, huginn.b, saga.c")
+		r.write(name, "CREATE TABLE odin.a, huginn.b, saga.c, vor.d")
 		r.commit("0.2.0")
 		r.write(name, c.now)
 		r.commit("0.3.0")

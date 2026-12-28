@@ -80,6 +80,8 @@ func TestUnnamed_AFixedDatabaseIsRefused(t *testing.T) {
 		"GRANT SELECT ON saga.span_facts TO x":  true,
 		"SELECT * FROM a, odin.event":           true,
 		"CREATE TABLE {huginn}.usage":           false,
+		"CREATE TABLE vor.records":              true,
+		"CREATE TABLE {vor}.records":            false,
 		"-- odin.events.keep_days\nSELECT 1":    false,
 		"SELECT 'odin.heimdall.user'":           false,
 		"CREATE TABLE {saga}.span -- saga.span": false,

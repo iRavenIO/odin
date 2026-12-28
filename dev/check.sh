@@ -29,7 +29,7 @@ case "$got" in *hello*) ok "rqlite: written on node 2, read on node 3";; *) bad 
 curl -s -L -XPOST 'http://127.0.0.1:4001/db/execute' -H 'Content-Type: application/json' -d '["DROP TABLE dev_selftest"]' >/dev/null
 
 # key service: every transit key exists; a value sealed is opened; a wrong context fails
-for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-mail-address; do
+for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-mail-address; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "$BAO" "http://127.0.0.1:8200/v1/transit/keys/$key")
   if [ "$code" != "200" ]; then bad "key service: key $key missing ($code)"; fi
 done
@@ -81,9 +81,9 @@ curl -s -o /dev/null $S3 -XDELETE "$obj-new"
 gone=$(curl -s -o /dev/null -w '%{http_code}' $S3 "$obj")
 if [ "$gone" = "404" ]; then ok "object store: delete"; else bad "object store: after delete the status is $gone"; fi
 
-# trace store: the three databases; create, insert, select, drop; the token index
+# trace store: the four databases; create, insert, select, drop; the token index
 dbs=$(curl -s "$CH" --data-binary 'SHOW DATABASES')
-for d in odin huginn saga; do
+for d in odin huginn saga vor; do
   case "$dbs" in *"$d"*) ;; *) bad "trace store: database $d missing";; esac
 done
 curl -s "$CH" --data-binary "CREATE TABLE IF NOT EXISTS odin.dev_selftest (id String, at DateTime64(3,'UTC'), body String, INDEX ix lower(body) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4) ENGINE = ReplacingMergeTree ORDER BY id" >/dev/null

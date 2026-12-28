@@ -46,7 +46,10 @@ type State struct {
 }
 
 // Products are the products there are, in the order in which they are published.
-var Products = []string{"heimdall", "odin", "huginn", "saga", "muninn", "yggdrasil", "draupnir"}
+var Products = []string{"heimdall", "odin", "huginn", "saga", "muninn", "vor", "yggdrasil", "draupnir"}
+
+// Default are the products that are on without a list: those that have a release. The others must be named.
+var Default = slices.DeleteFunc(slices.Clone(Products), func(p string) bool { return p == "vor" })
 
 // always are on in every installation: without them nobody can sign in and nothing has settings.
 var always = []string{"heimdall", "odin"}

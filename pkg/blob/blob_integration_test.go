@@ -4,6 +4,7 @@ package blob_test
 
 import (
 	"context"
+	"io"
 	"net/url"
 	"strings"
 	"testing"
@@ -16,6 +17,25 @@ import (
 	"github.com/iRavenIO/odin/pkg/ids"
 	"github.com/iRavenIO/odin/pkg/testkit"
 )
+
+func TestPutIfAbsent_OfBrokkr(t *testing.T) {
+	s := testkit.Stack(t).Blob("brokkr")
+	t.Cleanup(func() { require.NoError(t, s.Delete(context.Background(), "bundle")) })
+	put := func(content string) bool {
+		t.Helper()
+		wrote, err := s.PutIfAbsent(t.Context(), "bundle", strings.NewReader(content), int64(len(content)))
+		require.NoError(t, err)
+		return wrote
+	}
+	require.True(t, put("first"))
+	require.False(t, put("second"))
+	r, err := s.Get(t.Context(), "bundle")
+	require.NoError(t, err)
+	defer func() { _ = r.Close() }()
+	got, err := io.ReadAll(r)
+	require.NoError(t, err)
+	require.Equal(t, "first", string(got))
+}
 
 func TestVersions_OfTheStack(t *testing.T) {
 	e := testkit.Stack(t)

@@ -29,7 +29,7 @@ case "$got" in *hello*) ok "rqlite: written on node 2, read on node 3";; *) bad 
 curl -s -L -XPOST 'http://127.0.0.1:4001/db/execute' -H 'Content-Type: application/json' -d '["DROP TABLE dev_selftest"]' >/dev/null
 
 # the small data: the database of each product answers at each of its addresses
-for p in HEIMDALL ODIN HUGINN SAGA MUNINN VOR FORSETI; do
+for p in HEIMDALL ODIN HUGINN SAGA MUNINN VOR FORSETI BROKKR; do
   addresses=$(sed -n "s/^ODIN_${p}_DB_URL=//p" stack.env | tr ',' ' ')
   silent=""
   if [ -z "$addresses" ]; then silent=" any address: stack.env names none"; fi
@@ -41,7 +41,7 @@ for p in HEIMDALL ODIN HUGINN SAGA MUNINN VOR FORSETI; do
 done
 
 # key service: every transit key exists; a value sealed is opened; a wrong context fails
-for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-forseti-signing odin-mail-address; do
+for key in odin-odin-settings odin-heimdall-settings odin-huginn-settings odin-saga-settings odin-muninn-settings odin-vor-settings odin-forseti-settings odin-brokkr-settings odin-heimdall-secrets odin-heimdall-signing odin-huginn-providers odin-muninn-spaces odin-vor-streams odin-vor-receipt odin-forseti-signing odin-brokkr-signing odin-brokkr-bundles odin-mail-address; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -H "$BAO" "http://127.0.0.1:8200/v1/transit/keys/$key")
   if [ "$code" = "200" ]; then ok "key service: key $key"; else bad "key service: key $key missing ($code)"; fi
 done

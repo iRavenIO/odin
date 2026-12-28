@@ -50,6 +50,7 @@ The reckoning:
 
 - `EVENTS` keeps everything for 14 days. 4 GiB is about 4 million messages of 1 KB, or 290,000 a day. An installation with more fills it, and then new events, usage records among them, are refused until old ones end.
 - Forseti's events are in `EVENTS` too: one for each saved policy document, one for each change of the signing key, and alerts. They are small and rare, so the bound stays as it is. Forseti has no stream of commands.
+- So are Brokkr's: one for each entry made or changed, one for each version offered, checked, made current, withdrawn or blocked, one for each change of the signing key, and alerts. Brokkr has no stream of commands.
 - `TRACE` holds only what Saga has not yet taken. 2 GiB is 2,000 spans of the largest size, or 100,000 of 20 KB.
 - `MAIL` takes 64,000 mails in an hour, `WEBHOOK` 250,000 deliveries that wait.
 - `VOR` carries pointers and never records: 64 MiB is about 260,000 of them, 16 MiB about 65,000.
@@ -64,7 +65,7 @@ Before an installation takes this version:
 - Without `ODIN_PRODUCTS`, `odin migrate` makes every stream, `VOR` too. An account whose `max_file` is the sum of the version before, 6,779,043,840 bytes (small: 1,695,547,392), has no room for it: `migrate` stops with "too little storage for the stream VOR" and does not reach the files of the trace store. Raise `max_file` to the new sum first, or name the products in `ODIN_PRODUCTS`.
 - A product built with release 0.6.2 or an older one sets the subjects of a stream to those it knows. Its `migrate` takes `odin.vor.>` out of `EVENTS` again, and publishing there then fails. Every product of an installation must have a newer version before Vör publishes.
 
-The same holds for `odin.forseti.>`: every product of an installation must have a version newer than release 0.6.2 before Forseti publishes.
+The same holds for `odin.forseti.>` and `odin.brokkr.>`: every product of an installation must have a version newer than release 0.6.2 before Forseti or Brokkr publishes.
 
 From the release after 0.6.2 on, `EnsureStreams` leaves a subject of a stream that it does not know, because a newer product added it. So a subject that no product uses any more has to be removed by hand. One case loses such a subject: a `migrate` that dies while it makes a stream anew. Publishing there then fails until the `migrate` of the newer product runs again.
 

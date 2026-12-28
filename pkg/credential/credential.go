@@ -165,6 +165,8 @@ type Verifier struct {
 	revoked map[string]remembered // revocation entries, by cache key
 	users   map[string]remembered // published user records, by cache key
 	used    map[string]string     // key id to the last date reported
+
+	authTime sync.Once // the log line on an auth_time that cannot be read
 }
 
 type remembered struct {
@@ -366,6 +368,9 @@ func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
 		out.Rights = texts(c.Rights, maxRights)
 	}
 	out.IdentitiesChangedAt, out.SignedInAt, out.AMR = changedAt(c.Changed), signedInAt(c.AuthTime, now), methods(c.AMR)
+	if out.SignedInAt.IsZero() && len(c.AuthTime) > 0 && string(c.AuthTime) != "null" {
+		v.authTime.Do(func() { logx.Event(ctx, "token.auth_time_not_read", logx.ErrorKind("heimdall")) })
+	}
 	return out, nil
 }
 

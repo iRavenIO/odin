@@ -409,6 +409,28 @@ func TestBackup_DatabaseAlreadyNew_Refused(t *testing.T) {
 	require.NoError(t, w.run(t, "backup"))
 }
 
+// The numbers are written out: what the tags of 0.6.2 and 0.7.0 hold.
+func TestBackup_TheFilesOfTheReleasesBefore(t *testing.T) {
+	for _, c := range []struct {
+		installed, next string
+		files           map[string]int
+	}{
+		{"0.6.2", "0.7.0", map[string]int{"odin": 3, "heimdall": 5, "huginn": 4, "saga": 6, "muninn": 8}},
+		{"0.7.0", "0.8.0", map[string]int{"odin": 4, "heimdall": 7, "huginn": 4, "saga": 6, "muninn": 8}},
+	} {
+		w := newWorld(t, c.installed, c.next)
+		w.rows.applied = c.files
+		require.NoError(t, w.run(t, "backup"), c.installed)
+		for product := range c.files {
+			w := newWorld(t, c.installed, c.next)
+			w.rows.applied = maps.Clone(c.files)
+			w.rows.applied[product]++
+			require.ErrorContains(t, w.run(t, "backup"), product, c.installed)
+			require.Empty(t, w.objects.m)
+		}
+	}
+}
+
 // noScan is a cache whose user may not list keys, as in an installation that shares its server.
 type noScan struct{ *testkit.FakeCache }
 

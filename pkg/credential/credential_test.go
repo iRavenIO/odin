@@ -77,7 +77,7 @@ func TestToken_FillsTheCaller(t *testing.T) {
 	user, ses := ids.New("usr"), ids.New("ses")
 	w.send(w.iss.Token(t, map[string]any{"sub": user, "sid": ses, "role": "admin", "groups": []string{"grp_1"}, "attrs": map[string]string{"a": "b"}}))
 	require.Equal(t, credential.Caller{Tenant: w.iss.Tenant, Kind: "user", User: user, Role: "admin", Client: "cli_test", Session: ses,
-		Groups: []string{"grp_1"}, Attrs: map[string]string{"a": "b"}}, w.got)
+		Groups: []string{"grp_1"}, Attrs: map[string]string{"a": "b"}, AMR: []string{"pwd"}}, w.got)
 	w.send(w.iss.Token(t, map[string]any{"cid": "odin-internal", "sub": nil, "sid": nil}))
 	require.Equal(t, credential.Internal, w.got.Kind)
 }

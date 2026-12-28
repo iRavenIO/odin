@@ -52,6 +52,9 @@ const RoleManager = "manager"
 // The most rights that a token may name.
 const maxRights = 20
 
+// The most ways to sign in that a token may name.
+const maxMethods = 10
+
 // ActForUser is the scope a key needs to name a user with the header odin-user.
 const ActForUser = "act_for_user"
 
@@ -92,6 +95,23 @@ type Caller struct {
 	// Rights are what the owner lets a manager do: permissions, or a permission for one thing behind a colon. Package
 	// authz reads them. Only a token with the role manager of one of the platform's own applications has them.
 	Rights []string
+	// The three below are only in a token of one of the platform's own applications, and never of a key. None gives a
+	// permission.
+
+	// IdentitiesChangedAt is since when somebody else may be able to sign in to the account: an identity of a sign-in
+	// provider was added or removed, the password reset by a mailed link, or the account claimed. 1970 (Unix time 0) is
+	// never. Nil is not known, also while Heimdall's database has no leader, and a service that decides by the time
+	// refuses then. It does not rise when an administrator changes, switches or deletes a provider: the event
+	// odin.heimdall.config.changed with the kind provider tells of that.
+	IdentitiesChangedAt *time.Time
+	// SignedInAt is when the person signed in, which a renewal of the token does not move. The zero time is not known,
+	// which is not the same as long ago. A service that needs a recent sign-in refuses both and can say which it was. It
+	// never takes the time of the token instead: that is the last renewal.
+	SignedInAt time.Time
+	// AMR is how the person signed in: pwd, otp for a mailed code, passkey, sso for a provider, and mfa beside it when a
+	// time-based code followed. Empty is not known. For an act that needs a second person a service refuses otp without
+	// mfa, and also a confirmation that is older than IdentitiesChangedAt: one of the two is not enough.
+	AMR []string
 }
 
 type callerKey struct{}
@@ -207,12 +227,51 @@ type claims struct {
 	OwnApp     any `json:"own_app"`
 	Scope      any `json:"scope"`
 	Rights     any `json:"rights"`
+	// These are not read with the token, so that no form of them, such as 1e999, has the token refused.
+	Changed  json.RawMessage `json:"identities_changed_at"`
+	AuthTime json.RawMessage `json:"auth_time"`
+	AMR      json.RawMessage `json:"amr"`
 }
 
-// rights reads the rights claim: a list of texts. Whatever has another form gives no right.
-func rights(claim any) []string {
+// whole reads a claim that is a whole number and not below 0.
+func whole(claim json.RawMessage) (int64, bool) {
+	n, err := strconv.ParseInt(string(claim), 10, 64)
+	return n, err == nil && n >= 0
+}
+
+// changedAt reads identities_changed_at, in milliseconds. 0 is never.
+func changedAt(claim json.RawMessage) *time.Time {
+	n, ok := whole(claim)
+	if !ok {
+		return nil
+	}
+	at := time.UnixMilli(n)
+	return &at
+}
+
+// signedInAt reads auth_time, in seconds. One that is ahead of the clock would count as recent for ever, so it is not
+// known.
+func signedInAt(claim json.RawMessage, now time.Time) time.Time {
+	n, ok := whole(claim)
+	if !ok || n == 0 || n > now.Add(time.Minute).Unix() {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
+}
+
+// methods reads the amr claim.
+func methods(claim json.RawMessage) []string {
+	var list any
+	if json.Unmarshal(claim, &list) != nil {
+		return nil
+	}
+	return texts(list, maxMethods)
+}
+
+// texts reads a claim that is a short list of texts. Whatever has another form gives none.
+func texts(claim any, most int) []string {
 	list, ok := claim.([]any)
-	if !ok || len(list) > maxRights {
+	if !ok || len(list) > most {
 		return nil
 	}
 	out := make([]string, 0, len(list))
@@ -304,8 +363,9 @@ func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
 	}
 	out.Role = c.Role
 	if out.Role == RoleManager {
-		out.Rights = rights(c.Rights)
+		out.Rights = texts(c.Rights, maxRights)
 	}
+	out.IdentitiesChangedAt, out.SignedInAt, out.AMR = changedAt(c.Changed), signedInAt(c.AuthTime, now), methods(c.AMR)
 	return out, nil
 }
 

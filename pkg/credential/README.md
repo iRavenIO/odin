@@ -28,6 +28,16 @@ handler := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Req
 - Only a token with `first_party: true` acts as the user. Any other is another application's: `Caller.App`, no `Role`, and `Scopes` from the claim `scope` (at most 20, each 1 to 64 of `a-z0-9._`, or the token is refused).
 - `Caller.Rights` is there only for the role `manager` in a token of one of the platform's own applications. A claim `rights` of another form, or with more than 20 entries, is no right.
 - `Caller.OwnApp` is true only with `App`, and only when the claim `own_app` is exactly `true` and the token names a client. A service's token with the claim is refused. A token that has both `first_party` and `own_app`, with whatever values, is refused.
+- Three fields say how sure the person behind a token is. Only a token of one of the platform's own applications has them, never a key, and none gives a permission. A claim that is missing or has another form is "not known", and a service that decides by the field refuses then.
+
+  | Field | Claim | What it says | Not known |
+  |---|---|---|---|
+  | `IdentitiesChangedAt` | `identities_changed_at`, milliseconds | Since when somebody else may be able to sign in to the account. 1970 is never | `nil`, also while Heimdall's database has no leader |
+  | `SignedInAt` | `auth_time`, seconds | When the person signed in. A renewal does not move it. The time of the token (`iat`) is no substitute: that is the last renewal | the zero time, which is not the same as long ago |
+  | `AMR` | `amr` | How the person signed in: `pwd`, `otp` for a mailed code, `passkey`, `sso` for a provider, and `mfa` beside it when a time-based code followed | empty |
+
+- For an act that needs a second person, refuse `otp` without `mfa`, **and** a confirmation that is older than `IdentitiesChangedAt`. One without the other is not enough, and the two are enough only with a Heimdall that has [heimdall 24](https://github.com/iRavenIO/heimdall/issues/24).
+- `IdentitiesChangedAt` does not rise when an administrator changes, switches or deletes a sign-in provider. The event `odin.heimdall.config.changed` with `kind` `provider` tells of it, with the provider's `id` and `by`. A service that shows confirmations follows it.
 - A revocation takes effect within 5 seconds.
 - `Caller.Client` of a key is the key client that Heimdall published with it, `kcl_` and a ULID. It stays the same when the key is replaced. A key without one, or with a value of another form, has an empty `Client`. It decides nothing: permissions, rate limits and kept answers go by the key.
 - A key names a user with the header `odin-user` only with the scope `act_for_user`, unless it is that user's own key.

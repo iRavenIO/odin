@@ -36,6 +36,7 @@ handler := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Req
   | `SignedInAt` | `auth_time`, seconds | When the person signed in. A renewal does not move it. The time of the token (`iat`) is no substitute: that is the last renewal | the zero time, which is not the same as long ago |
   | `AMR` | `amr` | How the person signed in: `pwd`, `otp` for a mailed code, `passkey`, `sso` for a provider, and `mfa` beside it when a time-based code followed | empty |
 
+- An `auth_time` that is there and cannot be read, such as one in milliseconds, writes the log line `token.auth_time_not_read` once for each start.
 - For an act that needs a second person, refuse `otp` without `mfa`, **and** a confirmation that is older than `IdentitiesChangedAt`. One without the other is not enough, and the two are enough only with a Heimdall that has [heimdall 24](https://github.com/iRavenIO/heimdall/issues/24).
 - `IdentitiesChangedAt` does not rise when an administrator changes, switches or deletes a sign-in provider. The event `odin.heimdall.config.changed` with `kind` `provider` tells of it, with the provider's `id` and `by`. A service that shows confirmations follows it.
 - A revocation takes effect within 5 seconds.

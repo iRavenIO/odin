@@ -1,8 +1,11 @@
 package credential_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +13,7 @@ import (
 
 	"github.com/iRavenIO/odin/pkg/credential"
 	"github.com/iRavenIO/odin/pkg/ids"
+	"github.com/iRavenIO/odin/pkg/logx"
 )
 
 // with sends a token of one of the platform's own applications, or of another one, with a claim as it is written.
@@ -55,6 +59,33 @@ func TestToken_SignedInAt(t *testing.T) {
 	}
 	for _, form := range append([]string{"0", seconds(now + 61), seconds(now * 1000)}, notWhole...) {
 		require.Zero(t, w.with(t, true, claim, form).SignedInAt, form)
+	}
+}
+
+func TestToken_AnAuthTimeThatIsNotReadIsSaidOnce(t *testing.T) {
+	var b bytes.Buffer
+	logx.Setup(&b, "", true)
+	defer logx.Setup(os.Stdout, "", false)
+	w := setup(t)
+	now := strconv.FormatInt(w.clock.Now().Unix(), 10)
+	for _, form := range []string{now, "", "null"} {
+		w.with(t, true, "auth_time", form)
+	}
+	w.with(t, false, "auth_time", now+"000")
+	require.NotContains(t, b.String(), "auth_time")
+	for _, form := range []string{now + "000", `"soon"`, "0", "-1"} {
+		b.Reset()
+		w := setup(t)
+		for range 3 {
+			w.with(t, true, "auth_time", form)
+			require.Zero(t, w.got.SignedInAt)
+		}
+		require.Equal(t, 1, strings.Count(b.String(), "token.auth_time_not_read"), form)
+		if len(form) > 2 {
+			require.NotContains(t, b.String(), form)
+		}
+		require.NotContains(t, b.String(), w.got.User)
+		require.NotContains(t, b.String(), w.got.Session)
 	}
 }
 

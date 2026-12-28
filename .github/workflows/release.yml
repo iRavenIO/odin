@@ -14,9 +14,30 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
+  # Apart from the image, since that job may publish and sign.
+  numbers:
+    name: Check the numbers
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # check-release.sh compares with the tags before
+      - name: Compare the number of the release with what it does to stored forms
+        if: github.event_name == 'push'
+        run: scripts/check-release.sh "$GITHUB_REF_NAME"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: github.event_name == 'push'
+        with:
+          go-version-file: go.mod
+      - name: Compare the list of migrations with the products
+        if: github.event_name == 'push'
+        run: go run ./scripts/checkfiles "$GITHUB_REF_NAME"
+
   image:
     name: Build the image
-    needs: test
+    needs: [test, numbers]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:

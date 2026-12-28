@@ -6,6 +6,7 @@ Checks that are run at a release.
 |---|---|
 | `check-release.sh` | Refuses a tag whose number does not say what the release does to stored forms |
 | `check_release_test.go` | Tests the script on repositories it makes |
+| [`checkfiles`](checkfiles/main.go) | Refuses a release whose line in `pkg/version/files.go` does not fit the migrations of the products |
 | `up_test.go` | Tests how [`dev/up.sh`](../dev/README.md) pulls its images, with a `docker` of its own |
 
 ## Use
@@ -14,11 +15,18 @@ Checks that are run at a release.
 scripts/check-release.sh 0.2.1
 ```
 
-If the tag does not exist yet, the present commit is checked. The status is 0 when it passes, 1 when it refuses and 2 for a tag that does not have the form `1.2.3`. A leading `v` is refused. Heimdall, Huginn, Saga and Muninn hold the same script.
+If the tag does not exist yet, the present commit is checked. The release workflow runs it for a tag before it builds the image. The status is 0 when it passes, 1 when it refuses and 2 for a tag that does not have the form `1.2.3`. A leading `v` is refused. Heimdall, Huginn, Saga and Muninn hold the same script.
+
+```sh
+go run ./scripts/checkfiles 0.6.2
+go run ./scripts/checkfiles 0.6.2 heimdall=main
+```
+
+It counts the files of each product in its repository: at the ref that is given, else at the tag of the release, else at the newest tag of the same minor release, else at `main`. It says which one it read. The status is 0 when every number fits. The built program ends with 1 when a number is wrong and with 2 when one could not be found out; `go run` makes 1 of both. The release workflow runs it for a tag before it builds the image.
 
 ## Depends on
 
-`bash`, `git`, the folder `migrations/` and the file `forms.txt`.
+`bash`, `git`, the folder `migrations/` and the file `forms.txt`. `checkfiles` needs `git` and the network, and no secret.
 
 ## Rules
 
@@ -29,5 +37,5 @@ If the tag does not exist yet, the present commit is checked. The status is 0 wh
 ## Test
 
 ```sh
-go test ./scripts
+go test ./scripts/...
 ```

@@ -29,13 +29,15 @@ type Stream struct {
 // Streams are made, and brought to these settings, by a product's migrate command. The sizes are reckoned in the
 // README of this package.
 var Streams = []Stream{
-	{Name: "EVENTS", Subjects: []string{"odin.heimdall.>", "odin.odin.>", "odin.huginn.>", "odin.saga.>", "odin.muninn.>"},
-		Kept: 14 * 24 * time.Hour, MaxBytes: 4 << 30},
+	{Name: "EVENTS", Subjects: []string{"odin.heimdall.>", "odin.odin.>", "odin.huginn.>", "odin.saga.>", "odin.muninn.>",
+		"odin.vor.>"}, Kept: 14 * 24 * time.Hour, MaxBytes: 4 << 30},
 	{Name: "MAIL", Subjects: []string{"odin.cmd.mail.>"}, Kept: time.Hour, MaxBytes: 64 << 20, Commands: true},
 	{Name: "TRACE", Subjects: []string{"odin.cmd.saga.>"}, Kept: 24 * time.Hour, MaxBytes: 2 << 30, Commands: true,
 		Product: "saga"},
 	{Name: "WEBHOOK", Subjects: []string{"odin.cmd.odin.webhook"}, Kept: 5 * 24 * time.Hour, MaxBytes: 256 << 20,
 		Commands: true},
+	{Name: "VOR", Subjects: []string{"odin.cmd.vor.>"}, Kept: 7 * 24 * time.Hour, MaxBytes: 64 << 20, Commands: true,
+		Product: "vor"},
 }
 
 const (
@@ -59,7 +61,8 @@ const (
 const SizeVariable = "ODIN_QUEUE_SIZE"
 
 // smallBytes are the bounds of a small installation. How long a message is kept is the same in both.
-var smallBytes = map[string]int64{"EVENTS": 1 << 30, "MAIL": 16 << 20, "TRACE": 512 << 20, "WEBHOOK": 64 << 20}
+var smallBytes = map[string]int64{"EVENTS": 1 << 30, "MAIL": 16 << 20, "TRACE": 512 << 20, "WEBHOOK": 64 << 20,
+	"VOR": 16 << 20}
 
 // Sized gives the streams in a size, "full" or "small".
 func Sized(size string) ([]Stream, error) {

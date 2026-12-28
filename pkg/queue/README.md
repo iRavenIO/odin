@@ -44,17 +44,24 @@ return nil
 | `MAIL` | 1 hour | when acknowledged | 64 MiB | 16 MiB | a mail's values, about 1 KB each |
 | `TRACE` | 24 hours | when acknowledged | 2 GiB | 512 MiB | one span, up to 1 MiB |
 | `WEBHOOK` | 5 days | when acknowledged | 256 MiB | 64 MiB | one delivery, about 1 KB |
+| `VOR` | 7 days | when acknowledged | 64 MiB | 16 MiB | the number of a block to index, about 250 bytes each |
 
 The reckoning:
 
 - `EVENTS` keeps everything for 14 days. 4 GiB is about 4 million messages of 1 KB, or 290,000 a day. An installation with more fills it, and then new events, usage records among them, are refused until old ones end.
 - `TRACE` holds only what Saga has not yet taken. 2 GiB is 2,000 spans of the largest size, or 100,000 of 20 KB.
 - `MAIL` takes 64,000 mails in an hour, `WEBHOOK` 250,000 deliveries that wait.
-- The sum is 6.4 GiB. `RoomNeeded` gives it with the locks: 6,779,043,840 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
+- `VOR` carries pointers and never records: 64 MiB is about 260,000 of them, 16 MiB about 65,000.
+- The sum is 6.4 GiB. `RoomNeeded` gives it with the locks: 6,846,152,704 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
 
-The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,695,547,392 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own.
+The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,712,324,608 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own.
 
-`TRACE` is Saga's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all. It never removes one.
+`TRACE` is Saga's and `VOR` is Vör's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all. It never removes one.
+
+Before an installation takes this version:
+
+- Without `ODIN_PRODUCTS`, `odin migrate` makes every stream, `VOR` too. An account whose `max_file` is the sum of the version before, 6,779,043,840 bytes (small: 1,695,547,392), has no room for it: `migrate` stops with "too little storage for the stream VOR" and does not reach the files of the trace store. Raise `max_file` to the new sum first, or name the products in `ODIN_PRODUCTS`.
+- The `migrate` of a product that was built with an older version of this package takes `odin.vor.>` out of `EVENTS` again, and publishing there then fails. Every product of an installation must have this version before Vör publishes.
 
 `EnsureStreams` also changes a stream that is there. The server cannot turn a stream that keeps its messages into a work queue, so it is made anew, and only if no message in it waits for a reader. A subject with no consumer counts as waiting. Otherwise the stream stays as it is, one log event `queue.stream_kept_old_form` says so, `OldForm` names it, and `odin migrate` prints it. Run `migrate` again later. A bound is not lowered below what a stream holds, because the server would remove the oldest messages.
 
@@ -82,7 +89,7 @@ go run ./cmd/odin migrate
 - `Consume` tries a message for 24 hours, then drops it and raises `<product>.consumer.stuck`.
 - A message of another tenant is not handled.
 - Installations that share a server have an account each. The user and password in `ODIN_QUEUE_URL` choose it.
-- The streams are `EVENTS`, `MAIL`, `TRACE` and `WEBHOOK`. A migration makes them and keeps them to their settings.
+- The streams are `EVENTS`, `MAIL`, `TRACE`, `WEBHOOK` and `VOR`. A migration makes them and keeps them to their settings.
 
 ## Test
 

@@ -215,6 +215,19 @@ func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error
 	return out, nil
 }
 
+// Versions tells whether the bucket has old versions of objects: versioning is enabled, or it is suspended, which keeps
+// those that are there. A store that does not know the question has none.
+func (s *Store) Versions(ctx context.Context) (bool, error) {
+	v, err := s.c.GetBucketVersioning(ctx, s.bucket)
+	if minio.ToErrorResponse(err).StatusCode == http.StatusNotImplemented {
+		return false, nil
+	}
+	if err != nil {
+		return false, fault(err)
+	}
+	return v.Enabled() || v.Suspended(), nil
+}
+
 // Presign makes an address that allows one method on one object for a while.
 func (s *Store) Presign(ctx context.Context, method, key string, life time.Duration) (string, error) {
 	p, err := s.path(key)

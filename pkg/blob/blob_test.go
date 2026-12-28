@@ -134,3 +134,44 @@ func TestPresignPut_OnlyTheNamedHeaders(t *testing.T) {
 		require.Error(t, err, h)
 	}
 }
+
+func TestVersions_WhatTheStoreAnswers(t *testing.T) {
+	const form = `<VersioningConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/">%s</VersioningConfiguration>`
+	for name, c := range map[string]struct {
+		status  int
+		body    string
+		want    bool
+		refused string
+	}{
+		"never set": {200, fmt.Sprintf(form, ""), false, ""},
+		"enabled":   {200, fmt.Sprintf(form, "<Status>Enabled</Status>"), true, ""},
+		"suspended": {200, fmt.Sprintf(form, "<Status>Suspended</Status>"), true, ""},
+		"not known": {501, "<Error><Code>NotImplemented</Code></Error>", false, ""},
+		"no words":  {501, "", false, ""},
+		"forbidden": {403, "<Error><Code>AccessDenied</Code></Error>", false, "AccessDenied"},
+		"no bucket": {404, "<Error><Code>NoSuchBucket</Code></Error>", false, "NoSuchBucket"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				asked = append(asked, r.Method+" "+r.URL.RequestURI())
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, c.body)
+			}))
+			defer srv.Close()
+			s, err := Open(Config{Endpoint: srv.URL, Region: "r", Bucket: "bucket", AccessKey: "a", SecretKey: "s",
+				Tenant: ids.New("tnt"), Product: "vor"})
+			require.NoError(t, err)
+			got, err := s.Versions(t.Context())
+			require.Equal(t, c.want, got)
+			require.Equal(t, []string{"GET /bucket/?versioning="}, asked)
+			if c.refused == "" {
+				require.NoError(t, err)
+				return
+			}
+			code, status := Refusal(err)
+			require.Equal(t, c.refused, code)
+			require.Equal(t, c.status, status)
+		})
+	}
+}

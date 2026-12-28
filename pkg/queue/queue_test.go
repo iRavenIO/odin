@@ -53,18 +53,19 @@ func TestStreamsOf_LeavesOutWhatOnlyAnOffProductReads(t *testing.T) {
 		}
 		return out
 	}
-	require.Equal(t, []string{"EVENTS", "MAIL", "TRACE", "WEBHOOK"}, names())
+	require.Equal(t, []string{"EVENTS", "MAIL", "TRACE", "WEBHOOK", "VOR"}, names())
 	require.Equal(t, []string{"EVENTS", "MAIL", "TRACE", "WEBHOOK"}, names("odin", "saga"))
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK"}, names("huginn"))
-	require.Len(t, Streams, 4)
+	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "VOR"}, names("vor"))
+	require.Len(t, Streams, 5)
 }
 
-// The charts of asgard reserve these numbers of bytes for each installation.
+// The room of an installation with every product, in bytes. A chart that installs them all reserves this much.
 func TestSized_RoomTheChartsReserve(t *testing.T) {
 	small, err := Sized("small")
 	require.NoError(t, err)
-	require.EqualValues(t, 1695547392, roomOf(small))
-	require.EqualValues(t, 6779043840, RoomNeeded())
+	require.EqualValues(t, 1712324608, roomOf(small))
+	require.EqualValues(t, 6846152704, RoomNeeded())
 	for i, s := range small {
 		full := Streams[i]
 		require.Positive(t, s.MaxBytes, s.Name)

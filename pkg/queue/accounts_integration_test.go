@@ -69,9 +69,9 @@ func accounts(t *testing.T, room int64, names ...string) map[string]string {
 	return urls
 }
 
-// The bounds of a small installation fit into the room that asgard's charts reserve for one, and those of a full one do not.
+// The bounds of a small installation fit into the room of one, and those of a full one do not.
 func TestSmallInstallation_FitsItsRoom(t *testing.T) {
-	const room = 1695547392
+	const room = 1712324608
 	ctx := t.Context()
 	open := func(url string) (*queue.Conn, jetstream.JetStream) {
 		q, err := queue.Open(url, ids.New("tnt"))
@@ -187,4 +187,42 @@ func TestTwoInstallations_OneServer(t *testing.T) {
 
 	_, err = queue.Open(strings.Replace(urls["south"], "south:", "north:", 1), tenant)
 	require.Error(t, err, "the password of one opens the other's account")
+}
+
+func TestVor_AFullStreamRefusesWhileEventsAreKept(t *testing.T) {
+	url, ctx := accounts(t, queue.RoomNeeded(), "north")["north"], t.Context()
+	q, err := queue.Open(url, ids.New("tnt"))
+	require.NoError(t, err)
+	t.Cleanup(q.Close)
+	nc, err := nats.Connect(url)
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+	js, err := jetstream.New(nc)
+	require.NoError(t, err)
+	require.NoError(t, q.EnsureStreams(ctx))
+	state := func(stream string) jetstream.StreamState {
+		t.Helper()
+		s, err := js.Stream(ctx, stream)
+		require.NoError(t, err)
+		return s.CachedInfo().State
+	}
+
+	big := map[string]string{"x": strings.Repeat("x", 900<<10)}
+	sent := 0
+	for ; ; sent++ {
+		require.Less(t, sent, 100, "the stream takes more than its bound")
+		if err = q.Publish(ctx, "odin.cmd.vor.index", queue.Actor{}, big); err != nil {
+			break
+		}
+	}
+	require.Positive(t, sent)
+	require.EqualValues(t, sent, state("VOR").Msgs)
+	require.EqualValues(t, 1, state("VOR").FirstSeq, "the old messages stay")
+
+	require.NoError(t, q.Publish(ctx, "odin.vor.sender.enrolled", queue.Actor{}, nil))
+	events, err := js.Stream(ctx, "EVENTS")
+	require.NoError(t, err)
+	_, err = events.GetLastMsgForSubject(ctx, "odin.vor.sender.enrolled")
+	require.NoError(t, err)
+	require.Error(t, q.Publish(ctx, "odin.cmd.vor.index", queue.Actor{}, big), "it is still full")
 }

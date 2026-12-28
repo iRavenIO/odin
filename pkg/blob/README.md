@@ -51,7 +51,7 @@ err = store.PutRetention(ctx, "evidence/one", version, blob.Compliance, until)
 - A missing object is `not_found`. `Delete` of a missing object succeeds.
 - A fault is `store_unavailable`. The store's own words are dropped; `Refusal` gives its code and status.
 - `PutIfAbsent` needs a known size. Some stores do not honour the condition.
-- `List` returns at most 1,000 objects.
+- `List` returns at most 1,000 objects. When the context ends before the list is whole, it is an error and not a shorter list.
 - In a bucket with versions, `Delete` leaves the old version there. `Versions` tells whether the bucket keeps them: true when versioning is enabled or suspended, false when it was never set or the store does not know the call (status 501). Any other error is returned.
 
 ## Test

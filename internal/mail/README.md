@@ -6,13 +6,15 @@ The service `mail`. It takes the command `odin.cmd.mail.send` from the stream `M
 
 - `consume.go`: the `Service`, the reading of a request, the repeats, the limit, the retries and the events.
 - `template.go`: asking a front end for a template, keeping it by its `ETag`, and placing the values.
-- `builtin.go`: per mail the required variables and the built-in text in `en`, `nl` and `de`.
+- `builtin.go`: per mail the required variables and the built-in text in `en`, `nl`, `de` and `fr`; the rules of the mails that have some; the sentences for the codes of Dagr's mails.
 - `smtp.go`: `Config`, `Deliver`, `Send` and the errors. `internal/resources` uses `Send` to test the settings.
 - `*_test.go`: the tests.
 
 Every template also gets `brand_name`, `brand_logo_url`, `brand_logo_dark_url`, `brand_color` and `base_url`; a request cannot set them. `brand_logo_dark_url` is shown on dark grounds; without that setting it holds the first logo.
 
 A template may give `words`, sentences for values (`template.go`). `words` of a wrong form are ignored whole. The built-in alert is in English, with its own words (`builtin.go`).
+
+Dagr's mails, `dagr/run_ended`, `dagr/not_started` and `dagr/schedule_held`, have no template of a front end: the built-in text is the mail. Each takes a code, `outcome` or `reason`, from a closed list of `pkg/mailcode` and says it in words in the mail's language. A request with a code that is not in the list is dropped as `invalid`. `name` is one line of at most 120 characters and may be empty; such a request is dropped when it has a line break. These mails never hold what an agent was asked or what it answered.
 
 Odin adds to every mail `brand_accent` and `brand_on_accent`, the ground of the button and the word on it, made readable as the pages do it (`brand.go`); without a brand colour of its own they are left out. It writes `started_at` in words, in the language of the mail (en, nl, de; English else).
 

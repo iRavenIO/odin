@@ -11,10 +11,12 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/iRavenIO/odin/pkg/cache"
 	"github.com/iRavenIO/odin/pkg/clock"
@@ -200,6 +202,17 @@ func read(m queue.Message) (r request, ok bool) {
 	}
 	for _, name := range table.required {
 		if r.Data[name] == "" {
+			return r, false
+		}
+	}
+	rule := builtinRules[r.Template]
+	for name, list := range rule.codes {
+		if !slices.Contains(list, r.Data[name]) {
+			return r, false
+		}
+	}
+	for name, most := range rule.lines {
+		if v := r.Data[name]; utf8.RuneCountInString(v) > most || oneLine(v) != v {
 			return r, false
 		}
 	}
@@ -409,7 +422,8 @@ func (s *Service) compose(ctx context.Context, r request, lang string) Message {
 	strict := *client
 	strict.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	// Where a front end is off and no other one gives its mails, the built-in text is the right one and no fault.
-	if s.Front[front] != "" || s.Off == nil || !s.Off(front) {
+	rule := builtinRules[r.Template]
+	if !rule.plain && (s.Front[front] != "" || s.Off == nil || !s.Off(front)) {
 		t, err := s.templates.fetch(ctx, &strict, s.Front[front], r.Template, lang)
 		if err == nil && t.has(builtins[r.Template].required) {
 			if m, ok := t.render(values); ok {
@@ -424,7 +438,12 @@ func (s *Service) compose(ctx context.Context, r request, lang string) Message {
 	}
 	b := Builtin(r.Template, lang)
 	// The values are bounded, so the built-in text always fits.
-	m, _ := template{Subject: b.Subject, Text: b.Text, words: builtinWords[r.Template]}.render(values)
+	for name := range rule.lines {
+		if values[name] != "" {
+			values[name] += "\n\n"
+		}
+	}
+	m, _ := template{Subject: b.Subject, Text: b.Text, words: builtinSays(r.Template, lang)}.render(values)
 	return m
 }
 

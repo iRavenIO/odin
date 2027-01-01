@@ -1,6 +1,10 @@
 package mail
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/iRavenIO/odin/pkg/mailcode"
+)
 
 // Test is the mail that tests the settings.
 const Test = "yggdrasil/test"
@@ -14,6 +18,20 @@ type builtin struct {
 	required []string
 	texts    map[string]Text // by language: en, nl, de, fr
 }
+
+// rules are what a mail holds beyond its text.
+type rules struct {
+	// codes are the closed lists: a value of such a variable that is not in its list makes the request invalid.
+	codes map[string][]string
+	// lines are the variables that are one line of at most so many characters. Such a value may be empty. In the
+	// built-in text it is a paragraph of its own, so that the mail reads well without it.
+	lines map[string]int
+	// plain is a mail that no front end has a template for: the built-in text is the mail.
+	plain bool
+}
+
+// longestName is how long the name of a schedule may be in a mail.
+const longestName = 120
 
 // builtins says, for each mail, what must appear in it and what is sent when its
 // template cannot be used.
@@ -65,12 +83,41 @@ var builtins = map[string]builtin{
 		"en": {"Alert: {{alert_key}}", "{{brand_name}} raised an alert.\n\n{{alert_key}}\n\nSeverity: {{severity}}\n" +
 			"Began: {{started_at}}\nAbout: {{about}}\nAmount: {{amount}}\nLimit: {{limit}}\n\nSee:\n\n{{link}}"},
 	}},
+	"dagr/run_ended": {[]string{"outcome", "link"}, map[string]Text{
+		"en": {"A scheduled run ended", "A scheduled run at {{brand_name}} ended.\n\n{{name}}{{outcome}}\n\nSee:\n\n{{link}}"},
+		"nl": {"Een geplande run is afgelopen", "Een geplande run bij {{brand_name}} is afgelopen.\n\n{{name}}{{outcome}}\n\nZie:\n\n{{link}}"},
+		"de": {"Ein geplanter Lauf ist beendet", "Ein geplanter Lauf bei {{brand_name}} ist beendet.\n\n{{name}}{{outcome}}\n\nSiehe:\n\n{{link}}"},
+		"fr": {"Une exécution planifiée est terminée", "Une exécution planifiée sur {{brand_name}} est terminée.\n\n{{name}}{{outcome}}\n\nVoir :\n\n{{link}}"},
+	}},
+	"dagr/not_started": {[]string{"reason", "link"}, map[string]Text{
+		"en": {"A scheduled run did not start", "A scheduled run at {{brand_name}} did not start.\n\n{{name}}{{reason}}\n\nSee:\n\n{{link}}"},
+		"nl": {"Een geplande run is niet gestart", "Een geplande run bij {{brand_name}} is niet gestart.\n\n{{name}}{{reason}}\n\nZie:\n\n{{link}}"},
+		"de": {"Ein geplanter Lauf wurde nicht gestartet", "Ein geplanter Lauf bei {{brand_name}} wurde nicht gestartet.\n\n{{name}}{{reason}}\n\nSiehe:\n\n{{link}}"},
+		"fr": {"Une exécution planifiée n'a pas démarré", "Une exécution planifiée sur {{brand_name}} n'a pas démarré.\n\n{{name}}{{reason}}\n\nVoir :\n\n{{link}}"},
+	}},
+	"dagr/schedule_held": {[]string{"reason", "link"}, map[string]Text{
+		"en": {"A schedule is on hold", "A schedule at {{brand_name}} is on hold. It starts no run until somebody resumes it.\n\n" +
+			"{{name}}{{reason}}\n\nSee:\n\n{{link}}"},
+		"nl": {"Een schema is gepauzeerd", "Een schema bij {{brand_name}} is gepauzeerd. Het start geen run totdat iemand het hervat.\n\n" +
+			"{{name}}{{reason}}\n\nZie:\n\n{{link}}"},
+		"de": {"Ein Zeitplan ist angehalten", "Ein Zeitplan bei {{brand_name}} ist angehalten. Er startet keinen Lauf, bis ihn jemand fortsetzt.\n\n" +
+			"{{name}}{{reason}}\n\nSiehe:\n\n{{link}}"},
+		"fr": {"Une planification est suspendue", "Une planification sur {{brand_name}} est suspendue. Elle ne démarre aucune exécution tant que " +
+			"personne ne la reprend.\n\n{{name}}{{reason}}\n\nVoir :\n\n{{link}}"},
+	}},
 	Test: {nil, map[string]Text{
 		"en": {"Test of the mail settings", "This message was sent to test the mail settings of your installation. There is nothing you have to do."},
 		"nl": {"Test van de e-mailinstellingen", "Dit bericht is verstuurd om de e-mailinstellingen van uw installatie te testen. U hoeft niets te doen."},
 		"de": {"Test der E-Mail-Einstellungen", "Diese Nachricht wurde gesendet, um die E-Mail-Einstellungen Ihrer Installation zu testen. Sie müssen nichts tun."},
 		"fr": {"Test des paramètres de messagerie", "Ce message a été envoyé pour tester les paramètres de messagerie de votre installation. Vous n'avez rien à faire."},
 	}},
+}
+
+// builtinRules are the rules of the mails that have some. Dagr's three hold a code and the name of a schedule.
+var builtinRules = map[string]rules{
+	"dagr/run_ended":     {codes: map[string][]string{"outcome": mailcode.DagrOutcomes}, lines: map[string]int{"name": longestName}, plain: true},
+	"dagr/not_started":   {codes: map[string][]string{"reason": mailcode.DagrReasons}, lines: map[string]int{"name": longestName}, plain: true},
+	"dagr/schedule_held": {codes: map[string][]string{"reason": mailcode.DagrReasons}, lines: map[string]int{"name": longestName}, plain: true},
 }
 
 // builtinWords are the sentences the built-in texts have for values, so that a mail can be read without a front
@@ -96,12 +143,149 @@ var builtinWords = map[string]words{
 	},
 }
 
+// dagrOutcomes and dagrReasons are the sentences for the codes of Dagr's mails, by language. None says what an agent
+// was asked or what it answered.
+var dagrOutcomes = map[string]map[string]string{
+	"en": {
+		"completed":      "The run completed.",
+		"failed":         "The run failed.",
+		"stopped":        "The run was stopped.",
+		"ceiling":        "The run reached its spending ceiling and was stopped.",
+		"ceiling_shared": "A spending ceiling that the run shares with others was reached, and the run was stopped.",
+		"no_ceiling":     "The run was ended because its spending ceiling was not in force.",
+		"unknown":        "How the run ended is not known.",
+	},
+	"nl": {
+		"completed":      "De run is voltooid.",
+		"failed":         "De run is mislukt.",
+		"stopped":        "De run is gestopt.",
+		"ceiling":        "De run heeft zijn uitgavenplafond bereikt en is gestopt.",
+		"ceiling_shared": "Een uitgavenplafond dat de run met andere deelt is bereikt, en de run is gestopt.",
+		"no_ceiling":     "De run is beëindigd omdat zijn uitgavenplafond niet van kracht was.",
+		"unknown":        "Hoe de run is afgelopen, is niet bekend.",
+	},
+	"de": {
+		"completed":      "Der Lauf wurde abgeschlossen.",
+		"failed":         "Der Lauf ist fehlgeschlagen.",
+		"stopped":        "Der Lauf wurde gestoppt.",
+		"ceiling":        "Der Lauf hat seine Ausgabenobergrenze erreicht und wurde gestoppt.",
+		"ceiling_shared": "Eine Ausgabenobergrenze, die der Lauf mit anderen teilt, wurde erreicht, und der Lauf wurde gestoppt.",
+		"no_ceiling":     "Der Lauf wurde beendet, weil seine Ausgabenobergrenze nicht in Kraft war.",
+		"unknown":        "Wie der Lauf geendet hat, ist nicht bekannt.",
+	},
+	"fr": {
+		"completed":      "L'exécution s'est terminée normalement.",
+		"failed":         "L'exécution a échoué.",
+		"stopped":        "L'exécution a été arrêtée.",
+		"ceiling":        "L'exécution a atteint son plafond de dépenses et a été arrêtée.",
+		"ceiling_shared": "Un plafond de dépenses que l'exécution partage avec d'autres a été atteint, et l'exécution a été arrêtée.",
+		"no_ceiling":     "L'exécution a été interrompue parce que son plafond de dépenses n'était pas en vigueur.",
+		"unknown":        "On ne sait pas comment l'exécution s'est terminée.",
+	},
+}
+
+var dagrReasons = map[string]map[string]string{
+	"en": {
+		"no_keeper":    "Nobody keeps this schedule any more.",
+		"owner_away":   "The account of its owner is suspended.",
+		"failing":      "Three runs in a row failed or were stopped.",
+		"not_starting": "Three times in a row no run started.",
+		"no_ceiling":   "A run was ended because its spending ceiling was not in force.",
+		"changed":      "The schedule was changed before the run could start.",
+		"restored":     "The installation was restored from a backup, so a person has to look at the schedule first.",
+		"late":         "The run could not start in time.",
+		"key_service":  "What the schedule does could not be opened, because the key service did not answer.",
+		"runs_a_day":   "The schedule reached its number of runs for a day.",
+		"day_bound":    "The schedule reached its spending bound for a day.",
+		"no_bound":     "No spending bound for all schedules is set.",
+		"no_room":      "Too many scheduled runs were running at the same time.",
+		"refused":      "The service that runs agents refused the start.",
+	},
+	"nl": {
+		"no_keeper":    "Niemand beheert dit schema nog.",
+		"owner_away":   "Het account van de eigenaar is geschorst.",
+		"failing":      "Drie runs achter elkaar zijn mislukt of gestopt.",
+		"not_starting": "Drie keer achter elkaar is er geen run gestart.",
+		"no_ceiling":   "Een run is beëindigd omdat zijn uitgavenplafond niet van kracht was.",
+		"changed":      "Het schema is gewijzigd voordat de run kon starten.",
+		"restored":     "De installatie is hersteld vanuit een back-up, dus iemand moet eerst naar het schema kijken.",
+		"late":         "De run kon niet op tijd starten.",
+		"key_service":  "Wat het schema doet kon niet worden geopend, omdat de sleuteldienst niet antwoordde.",
+		"runs_a_day":   "Het schema heeft zijn aantal runs voor een dag bereikt.",
+		"day_bound":    "Het schema heeft zijn uitgavengrens voor een dag bereikt.",
+		"no_bound":     "Er is geen uitgavengrens voor alle schema's ingesteld.",
+		"no_room":      "Er liepen te veel geplande runs tegelijk.",
+		"refused":      "De dienst die agents uitvoert heeft de start geweigerd.",
+	},
+	"de": {
+		"no_keeper":    "Niemand betreut diesen Zeitplan mehr.",
+		"owner_away":   "Das Konto des Eigentümers ist gesperrt.",
+		"failing":      "Drei Läufe in Folge sind fehlgeschlagen oder wurden gestoppt.",
+		"not_starting": "Dreimal in Folge wurde kein Lauf gestartet.",
+		"no_ceiling":   "Ein Lauf wurde beendet, weil seine Ausgabenobergrenze nicht in Kraft war.",
+		"changed":      "Der Zeitplan wurde geändert, bevor der Lauf starten konnte.",
+		"restored":     "Die Installation wurde aus einer Sicherung wiederhergestellt, daher muss zuerst jemand den Zeitplan prüfen.",
+		"late":         "Der Lauf konnte nicht rechtzeitig starten.",
+		"key_service":  "Was der Zeitplan tut, konnte nicht geöffnet werden, weil der Schlüsseldienst nicht antwortete.",
+		"runs_a_day":   "Der Zeitplan hat seine Anzahl von Läufen für einen Tag erreicht.",
+		"day_bound":    "Der Zeitplan hat seine Ausgabengrenze für einen Tag erreicht.",
+		"no_bound":     "Es ist keine Ausgabengrenze für alle Zeitpläne festgelegt.",
+		"no_room":      "Es liefen zu viele geplante Läufe gleichzeitig.",
+		"refused":      "Der Dienst, der Agenten ausführt, hat den Start abgelehnt.",
+	},
+	"fr": {
+		"no_keeper":    "Plus personne ne gère cette planification.",
+		"owner_away":   "Le compte de son propriétaire est suspendu.",
+		"failing":      "Trois exécutions de suite ont échoué ou ont été arrêtées.",
+		"not_starting": "Trois fois de suite, aucune exécution n'a démarré.",
+		"no_ceiling":   "Une exécution a été interrompue parce que son plafond de dépenses n'était pas en vigueur.",
+		"changed":      "La planification a été modifiée avant que l'exécution puisse démarrer.",
+		"restored":     "L'installation a été restaurée à partir d'une sauvegarde ; quelqu'un doit donc d'abord vérifier la planification.",
+		"late":         "L'exécution n'a pas pu démarrer à temps.",
+		"key_service":  "Ce que fait la planification n'a pas pu être ouvert, car le service de clés ne répondait pas.",
+		"runs_a_day":   "La planification a atteint son nombre d'exécutions pour une journée.",
+		"day_bound":    "La planification a atteint sa limite de dépenses pour une journée.",
+		"no_bound":     "Aucune limite de dépenses n'est définie pour l'ensemble des planifications.",
+		"no_room":      "Trop d'exécutions planifiées étaient en cours en même temps.",
+		"refused":      "Le service qui exécute les agents a refusé le démarrage.",
+	},
+}
+
+// builtinWordsIn are the words of the built-in texts that have them in each language: by mail, then by language.
+var builtinWordsIn = map[string]map[string]words{"dagr/run_ended": {}, "dagr/not_started": {}, "dagr/schedule_held": {}}
+
+func init() {
+	for lang := range dagrOutcomes {
+		builtinWordsIn["dagr/run_ended"][lang] = words{"outcome": dagrOutcomes[lang]}
+		builtinWordsIn["dagr/not_started"][lang] = words{"reason": dagrReasons[lang]}
+		builtinWordsIn["dagr/schedule_held"][lang] = words{"reason": dagrReasons[lang]}
+	}
+}
+
+// primary is the language of a tag without its region, in small letters.
+func primary(tag string) string {
+	lang, _, _ := strings.Cut(strings.ToLower(tag), "-")
+	return lang
+}
+
 // Builtin is the built-in text of a mail in the language of tag, or else in English.
 func Builtin(name, tag string) Text {
 	texts := builtins[name].texts
-	primary, _, _ := strings.Cut(strings.ToLower(tag), "-")
-	if t, ok := texts[primary]; ok {
+	if t, ok := texts[primary(tag)]; ok {
 		return t
 	}
 	return texts["en"]
+}
+
+// builtinSays is the words of a built-in text in the language of tag, or else in English, or those it has in English
+// only.
+func builtinSays(name, tag string) words {
+	in, ok := builtinWordsIn[name]
+	if !ok {
+		return builtinWords[name]
+	}
+	if w, ok := in[primary(tag)]; ok {
+		return w
+	}
+	return in["en"]
 }

@@ -81,8 +81,8 @@ func TestTable_EachEntryIsWhole(t *testing.T) {
 
 // An installation without a list has the same products with each new entry, until the product has a release.
 func TestNames_WhatEachListHolds(t *testing.T) {
-	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "vor", "sleipnir", "yggdrasil", "draupnir"},
-		Names(func(p Product) bool { return p.Listed }))
+	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "vor", "sleipnir", "gleipnir", "dagr", "yggdrasil",
+		"draupnir"}, Names(func(p Product) bool { return p.Listed }))
 	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "yggdrasil", "draupnir"},
 		Names(func(p Product) bool { return p.ByDefault }))
 	require.Equal(t, []string{"heimdall", "odin"}, Names(func(p Product) bool { return p.Always }))

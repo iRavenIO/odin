@@ -70,7 +70,7 @@ func TestStreams_TheSettingsOfEach(t *testing.T) {
 	day := 24 * time.Hour
 	require.ElementsMatch(t, []Stream{
 		{Name: "EVENTS", Subjects: []string{"odin.heimdall.>", "odin.odin.>", "odin.huginn.>", "odin.saga.>", "odin.muninn.>",
-			"odin.vor.>", "odin.forseti.>", "odin.brokkr.>", "odin.bifrost.>", "odin.sleipnir.>"}, Kept: 14 * day, MaxBytes: 4 << 30},
+			"odin.vor.>", "odin.forseti.>", "odin.brokkr.>", "odin.bifrost.>", "odin.sleipnir.>", "odin.gleipnir.>", "odin.dagr.>"}, Kept: 14 * day, MaxBytes: 4 << 30},
 		{Name: "MAIL", Subjects: []string{"odin.cmd.mail.>"}, Kept: time.Hour, MaxBytes: 64 << 20, Commands: true},
 		{Name: "TRACE", Subjects: []string{"odin.cmd.saga.>"}, Kept: day, MaxBytes: 2 << 30, Commands: true, Product: "saga"},
 		{Name: "WEBHOOK", Subjects: []string{"odin.cmd.odin.webhook"}, Kept: 5 * day, MaxBytes: 256 << 20, Commands: true},

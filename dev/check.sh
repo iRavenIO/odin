@@ -29,7 +29,7 @@ case "$got" in *hello*) ok "rqlite: written on node 2, read on node 3";; *) bad 
 curl -s -L -XPOST 'http://127.0.0.1:4001/db/execute' -H 'Content-Type: application/json' -d '["DROP TABLE dev_selftest"]' >/dev/null
 
 # the small data: the database of each product answers at each of its addresses
-for p in HEIMDALL ODIN HUGINN SAGA MUNINN VOR FORSETI BROKKR BIFROST; do
+for p in HEIMDALL ODIN HUGINN SAGA MUNINN VOR FORSETI BROKKR BIFROST GLEIPNIR DAGR; do
   addresses=$(sed -n "s/^ODIN_${p}_DB_URL=//p" stack.env | tr ',' ' ')
   silent=""
   if [ -z "$addresses" ]; then silent=" any address: stack.env names none"; fi

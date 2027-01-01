@@ -650,3 +650,12 @@ func TestWaited_VorOnlyWhenItIsOn(t *testing.T) {
 	require.Equal(t, []string{"heimdall", "odin"}, Waited([]string{"heimdall", "odin"}, []string{"heimdall", "odin", "vor"}),
 		"one that never started is not waited for")
 }
+
+func TestWaited_TheRunnerAndDagrOnlyWhenTheyAreOn(t *testing.T) {
+	declared := []string{"dagr", "gleipnir", "heimdall", "odin"}
+	require.Equal(t, []string{"heimdall", "odin"}, Waited(declared, install.Default), "one that is not on is not asked for")
+	for _, name := range []string{"gleipnir", "dagr"} {
+		require.Equal(t, []string{"heimdall", "odin", name}, Waited(declared, []string{"heimdall", "odin", name}), name)
+		require.Equal(t, []string{"api", map[string]string{"gleipnir": "follow", "dagr": "tick"}[name]}, Services[name], name)
+	}
+}

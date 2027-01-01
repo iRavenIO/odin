@@ -32,6 +32,7 @@ var proofs = map[string]bool{
 	"odin.brand.logo_dark_url":                      false,
 	"odin.brand.logo_url":                           false,
 	"odin.brand.name":                               false,
+	"odin.bifrost.enabled":                          true,
 	"odin.brokkr.enabled":                           true,
 	"odin.events.keep_days":                         true,
 	"odin.forseti.enabled":                          true,

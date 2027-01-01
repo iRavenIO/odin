@@ -16,6 +16,13 @@ key odin-forseti-signing
 key odin-brokkr-settings
 key odin-brokkr-signing
 key odin-brokkr-bundles
+key odin-bifrost-settings
+key odin-bifrost-tokens
+key odin-bifrost-apps
+key odin-bifrost-held
+key odin-bifrost-rows
+key odin-bifrost-signing
+key odin-bifrost-surfaces
 key odin-sleipnir-settings
 key odin-sleipnir-runs
 key odin-sleipnir-credentials
@@ -40,6 +47,7 @@ may odin encrypt odin-muninn-settings
 may odin encrypt odin-vor-settings
 may odin encrypt odin-forseti-settings
 may odin encrypt odin-brokkr-settings
+may odin encrypt odin-bifrost-settings
 may odin encrypt odin-sleipnir-settings
 role huginn
 may huginn encrypt odin-huginn-providers
@@ -81,6 +89,20 @@ may brokkr-library encrypt odin-brokkr-bundles
 may brokkr-library decrypt odin-brokkr-bundles
 may brokkr-library decrypt odin-brokkr-settings
 token brokkr-library
+role bifrost-gate
+may bifrost-gate encrypt odin-bifrost-tokens
+may bifrost-gate encrypt odin-bifrost-apps
+may bifrost-gate encrypt odin-bifrost-held
+may bifrost-gate encrypt odin-bifrost-rows
+may bifrost-gate encrypt odin-bifrost-signing
+may bifrost-gate encrypt odin-bifrost-surfaces
+may bifrost-gate decrypt odin-bifrost-tokens
+may bifrost-gate decrypt odin-bifrost-apps
+may bifrost-gate decrypt odin-bifrost-held
+may bifrost-gate decrypt odin-bifrost-rows
+may bifrost-gate decrypt odin-bifrost-signing
+may bifrost-gate decrypt odin-bifrost-surfaces
+may bifrost-gate decrypt odin-bifrost-settings
 role sleipnir-api
 may sleipnir-api encrypt odin-sleipnir-runs
 may sleipnir-api encrypt odin-sleipnir-credentials

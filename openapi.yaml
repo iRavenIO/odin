@@ -1344,11 +1344,12 @@ components:
   schemas:
     Products:
       type: object
-      required: ["forseti", "brokkr"]
+      required: ["forseti", "brokkr", "bifrost"]
       description: "The optional products by name. More can come."
       properties:
         forseti: {"$ref": "#/components/schemas/Product"}
         brokkr: {"$ref": "#/components/schemas/Product"}
+        bifrost: {"$ref": "#/components/schemas/Product"}
     Product:
       type: object
       required: ["enabled"]

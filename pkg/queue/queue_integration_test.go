@@ -14,7 +14,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/iRavenIO/odin/pkg/ids"
-	"github.com/iRavenIO/odin/pkg/install"
 	"github.com/iRavenIO/odin/pkg/queue"
 	"github.com/iRavenIO/odin/pkg/testkit"
 )
@@ -123,7 +122,7 @@ func TestConsume_OtherTenantIsNotHandled(t *testing.T) {
 
 func TestEnsureStreams_OneCopyWithoutACluster(t *testing.T) {
 	e := testkit.Stack(t)
-	require.NoError(t, e.Queue().EnsureStreams(context.Background(), install.Products...))
+	require.NoError(t, e.Queue().EnsureStreams(context.Background(), every...))
 	nc, err := nats.Connect(e.Var("ODIN_QUEUE_URL"))
 	require.NoError(t, err)
 	defer nc.Close()

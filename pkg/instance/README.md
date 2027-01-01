@@ -24,7 +24,7 @@ The standard library and `pkg/product`, whose names are refused. `pkg/cache`, `p
 ## Rules
 
 - A name has 1 to 16 lower-case letters and digits and begins with a letter. It never changes after the installation.
-- A name that has a use already is refused: the products `odin`, `heimdall`, `huginn`, `saga`, `muninn`, `vor`, `forseti`, `brokkr` and `sleipnir`, and what a store has for itself, `default`, `root`, `admin`, `sys`, `system`, `all`, `any`, `none`, `rustfsadmin`, `minioadmin`, and by their form `information_schema`, `INFORMATION_SCHEMA`, `$SYS` and `$G`. The reasons are in `instance.go`.
+- A name that has a use already is refused: the products `odin`, `heimdall`, `huginn`, `saga`, `muninn`, `vor`, `forseti`, `brokkr`, `bifrost` and `sleipnir`, and what a store has for itself, `default`, `root`, `admin`, `sys`, `system`, `all`, `any`, `none`, `rustfsadmin`, `minioadmin`, and by their form `information_schema`, `INFORMATION_SCHEMA`, `$SYS` and `$G`. The reasons are in `instance.go`.
 - No other code forms the name of a part.
 - `dev` is a development stack. It keeps the names without an installation: no prefix in the cache, the databases `odin`, `huginn`, `saga` and `vor`, the mount `transit`. It must not share a store with an installation, so `sealer.Open` refuses it.
 - NATS has an account with the installation's name. The credentials in `ODIN_QUEUE_URL` choose it; no code does.

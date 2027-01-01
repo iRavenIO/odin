@@ -10,15 +10,17 @@ import (
 )
 
 func TestReadProducts_OnlyAWholeEntry(t *testing.T) {
-	for entry, want := range map[string]bool{`{"forseti":{"enabled":true},"brokkr":{"enabled":false}}`: true,
-		`{"forseti":{"enabled":false},"brokkr":{"enabled":true},"later":{"enabled":true}}`: false} {
+	for entry, want := range map[string]bool{`{"forseti":{"enabled":true},"brokkr":{"enabled":false},"bifrost":{"enabled":false}}`: true,
+		`{"forseti":{"enabled":false},"brokkr":{"enabled":true},"bifrost":{"enabled":true},"later":{"enabled":true}}`: false} {
 		got, ok := ReadProducts(entry)
 		require.True(t, ok, entry)
-		require.Len(t, got, 2, entry)
+		require.Len(t, got, 3, entry)
 		require.Equal(t, want, *got["forseti"].Enabled, entry)
 		require.Equal(t, !want, *got["brokkr"].Enabled, entry)
+		require.Equal(t, !want, *got["bifrost"].Enabled, entry)
 	}
 	for _, entry := range []string{"", "null", "{}", "[]", "false", `{"later":{"enabled":true}}`, `{"forseti":{"enabled":true}}`,
+		`{"forseti":{"enabled":true},"brokkr":{"enabled":false}}`, `{"forseti":{"enabled":true},"brokkr":{"enabled":false},"bifrost":{}}`,
 		`{"forseti":{"enabled":true},"brokkr":null}`, `{"forseti":{"enabled":true},"brokkr":{}}`, `{"forseti":{"enabled":null},"brokkr":{"enabled":true}}`,
 		`{"forseti":{"enabled":"false"},"brokkr":{"enabled":true}}`, `{"forseti":{"enabled":0},"brokkr":{"enabled":true}}`,
 		`{"forseti":{"enabled":false},"brokkr":{"enabled":false}`} {

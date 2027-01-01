@@ -91,6 +91,11 @@ var all = []Product{
 		Roles: []Role{both("forseti-effective", false, "signing"), both("forseti-documents", false)}},
 	{Name: "brokkr", Title: "Brokkr", Switch: "odin.brokkr.enabled",
 		Roles: []Role{both("brokkr-sign", false, "signing"), both("brokkr-library", false, "bundles")}},
+	// Only Bifröst's gate holds keys: the door that the outside reaches has no account at the key service. The stream is
+	// made for an installation whose own migrate names the product, so no other installation needs room for it.
+	{Name: "bifrost", Title: "Bifröst", Switch: "odin.bifrost.enabled",
+		Streams: []Stream{{Name: "BIFROST", Subject: "odin.cmd.bifrost.>", Kept: 7 * day, Bytes: 256 << 20, SmallBytes: 64 << 20, Named: true}},
+		Roles:   []Role{both("bifrost-gate", false, "tokens", "apps", "held", "rows", "signing", "surfaces")}},
 	// The service that answers requests writes the log of a run and reads it. The one that works on runs does so too, and
 	// alone opens the credential of a run. It renews it too, and so seals the new one.
 	{Name: "sleipnir", Title: "Sleipnir", Listed: true,

@@ -17,17 +17,25 @@ func TestPolicyOfSleipnir_OnlyTheWorkerOpensACredential(t *testing.T) {
 	odin, brokkr := as(t, e, "odin"), with(t, e, "DEV_BROKKR_SIGN_TOKEN_FILE")
 	ctx, content := t.Context(), []byte("content")
 
-	sealed, err := api.Seal(ctx, "odin-sleipnir-credentials", content, "a")
-	require.NoError(t, err)
-	plain, err := work.Open(ctx, "odin-sleipnir-credentials", sealed, "a")
-	require.NoError(t, err)
-	require.Equal(t, content, plain)
-	for _, other := range []*sealer.Sealer{api, odin, brokkr} {
-		_, err = other.Open(ctx, "odin-sleipnir-credentials", sealed, "a")
+	var sealed string
+	var plain []byte
+	var err error
+	// The one that answers requests seals the first credential of a run, and the worker each one that it renewed.
+	for _, by := range []*sealer.Sealer{api, work} {
+		sealed, err = by.Seal(ctx, "odin-sleipnir-credentials", content, "a")
+		require.NoError(t, err)
+		plain, err = work.Open(ctx, "odin-sleipnir-credentials", sealed, "a")
+		require.NoError(t, err)
+		require.Equal(t, content, plain)
+		for _, other := range []*sealer.Sealer{api, odin, brokkr} {
+			_, err = other.Open(ctx, "odin-sleipnir-credentials", sealed, "a")
+			require.ErrorIs(t, err, sealer.ErrRefused)
+		}
+	}
+	for _, other := range []*sealer.Sealer{odin, brokkr} {
+		_, err = other.Seal(ctx, "odin-sleipnir-credentials", content, "a")
 		require.ErrorIs(t, err, sealer.ErrRefused)
 	}
-	_, err = work.Seal(ctx, "odin-sleipnir-credentials", content, "a")
-	require.ErrorIs(t, err, sealer.ErrRefused)
 
 	for _, by := range []*sealer.Sealer{api, work} {
 		sealed, err = by.Seal(ctx, "odin-sleipnir-runs", content, "a")

@@ -55,7 +55,14 @@ type Role struct {
 	Seals, Opens []string
 	// SealsMail says that the role seals addresses for the mail service.
 	SealsMail bool
+	// OpensSigners says that the role opens the secrets of the signing keys that Heimdall makes for the product: the key
+	// odin-<product>-signers. Heimdall seals with that key and cannot open, and the role opens and cannot seal.
+	OpensSigners bool
 }
+
+// Signers is the purpose of the key that the secrets of signing keys are sealed with. No role names it in Seals or
+// Opens: OpensSigners gives it.
+const Signers = "signers"
 
 const day = 24 * time.Hour
 
@@ -80,7 +87,7 @@ var all = []Product{
 		Roles:    []Role{both("saga", true)}},
 	{Name: "muninn", Title: "Muninn", Listed: true, ByDefault: true, Judged: true,
 		Services: []string{"store", "data", "index"},
-		Roles:    []Role{both("muninn", true, "spaces")}},
+		Roles:    []Role{{Name: "muninn", Seals: []string{"spaces"}, Opens: []string{"spaces"}, SealsMail: true, OpensSigners: true}}},
 	{Name: "vor", Title: "Vör", Listed: true, Traces: true,
 		Services: []string{"ingest", "query"},
 		Streams:  []Stream{{Name: "VOR", Subject: "odin.cmd.vor.>", Kept: 7 * day, Bytes: 64 << 20, SmallBytes: 16 << 20}},

@@ -7,6 +7,7 @@ key odin-huginn-providers
 key odin-saga-settings
 key odin-muninn-settings
 key odin-muninn-spaces
+key odin-muninn-signers
 key odin-vor-settings
 key odin-vor-streams
 key odin-vor-receipt
@@ -41,6 +42,7 @@ may heimdall decrypt odin-heimdall-secrets
 may heimdall decrypt odin-heimdall-signing
 may heimdall decrypt odin-heimdall-settings
 may heimdall encrypt odin-mail-address
+may heimdall encrypt odin-muninn-signers
 role odin
 may odin decrypt odin-odin-settings
 may odin encrypt odin-mail-address
@@ -69,6 +71,7 @@ may saga encrypt odin-mail-address
 role muninn
 may muninn encrypt odin-muninn-spaces
 may muninn decrypt odin-muninn-spaces
+may muninn decrypt odin-muninn-signers
 may muninn decrypt odin-muninn-settings
 may muninn encrypt odin-mail-address
 role vor

@@ -17,7 +17,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Installation"}
         "401":
-          description: "invalid_token or invalid_key"
+          description: "invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -47,7 +47,7 @@ paths:
             application/json:
               schema: {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -89,7 +89,7 @@ paths:
             application/json:
               schema: {"type": "object", "required": ["value"], "properties": {"value": {"type": "string"}}}
         "401":
-          description: "invalid_token or invalid_key"
+          description: "invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -136,7 +136,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -176,7 +176,7 @@ paths:
             application/json:
               schema: {"type": "object", "required": ["state"], "properties": {"state": {"const": "installed"}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -216,7 +216,7 @@ paths:
             application/json:
               schema: {"type": "object", "properties": {"name": {"type": "string"}, "logo_url": {"type": "string"}, "logo_dark_url": {"type": "string", "description": "Shown on dark grounds; without it the first logo is used. Empty when there is none."}, "color": {"type": "string"}}}
         "401":
-          description: "invalid_token or invalid_key"
+          description: "invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -246,7 +246,7 @@ paths:
             application/json:
               schema: {"type": "object", "additionalProperties": true}
         "401":
-          description: "invalid_token or invalid_key"
+          description: "invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -276,7 +276,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Products"}
         "401":
-          description: "invalid_token or invalid_key"
+          description: "invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -308,7 +308,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/SettingList"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -345,7 +345,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Setting"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -396,7 +396,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -448,7 +448,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -493,7 +493,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/ResourceList"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -540,7 +540,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -602,7 +602,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -665,7 +665,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -700,7 +700,7 @@ paths:
             application/json:
               schema: {"type": "object", "additionalProperties": false, "required": ["documents"], "properties": {"documents": {"type": "array", "items": {"$ref": "#/components/schemas/Document"}}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -747,7 +747,7 @@ paths:
         "304":
           description: "The version of If-None-Match is the present one"
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -800,7 +800,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -863,7 +863,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -915,7 +915,7 @@ paths:
             application/json:
               schema: {"type": "object", "additionalProperties": false, "required": ["versions"], "properties": {"versions": {"type": "array", "items": {"$ref": "#/components/schemas/Document"}}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -965,7 +965,7 @@ paths:
           headers:
             ETag: {"schema": {"type": "string"}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1005,7 +1005,7 @@ paths:
             application/json:
               schema: {"type": "object", "required": ["webhooks"], "additionalProperties": false, "properties": {"webhooks": {"type": "array", "items": {"$ref": "#/components/schemas/Webhook"}}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1044,7 +1044,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1091,7 +1091,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1129,7 +1129,7 @@ paths:
         "204":
           description: "Removed"
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1166,7 +1166,7 @@ paths:
             application/json:
               schema: {"type": "object", "required": ["secret"], "additionalProperties": false, "properties": {"secret": {"type": "string"}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1203,7 +1203,7 @@ paths:
             application/json:
               schema: {"type": "object", "required": ["status", "duration_ms"], "additionalProperties": false, "properties": {"status": {"type": "integer"}, "duration_ms": {"type": "integer"}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1240,7 +1240,7 @@ paths:
             application/json:
               schema: {"type": "object", "required": ["deliveries"], "additionalProperties": false, "properties": {"deliveries": {"type": "array", "items": {"$ref": "#/components/schemas/WebhookDelivery"}}}}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1284,7 +1284,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
@@ -1316,7 +1316,7 @@ paths:
             application/json:
               schema: {"$ref": "#/components/schemas/Alert"}
         "401":
-          description: "missing_credentials, invalid_token or invalid_key"
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}

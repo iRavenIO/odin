@@ -30,7 +30,7 @@ traced := product.Names(func(p product.Product) bool { return p.Traces })
 | The databases in the trace store | `pkg/migrate`, `internal/resources` |
 | The services that an upgrade waits for, and the migrations that it judges | `internal/upgrade`, `internal/store` |
 | The settings that switch a product on, and the public answer that shows them | `settings.go`, `internal/publish` |
-| The keys and roles of the development stack | `dev/init/keyservice.txt` |
+| The keys and roles of the development stack, with the key `odin-<product>-signers` of a product that takes signing keys | `dev/init/keyservice.txt` |
 
 ## Depends on
 

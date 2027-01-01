@@ -43,6 +43,7 @@ The packages every Odin service shares. One way to do a thing lives here: one cl
 | [`ids`](ids/README.md) | Ids of records |
 | [`clock`](clock/README.md) | The time |
 | [`mailcode`](mailcode/README.md) | The codes that a mail turns into words |
+| [`signing`](signing/README.md) | Finds, opens and keeps the secret of a signing key for the one service that may read it. Heimdall's `docs/signing-keys.md` has the whole picture |
 | [`logx`](logx/README.md) | The log |
 | [`detect`](detect/README.md) | Finds personal data in a text |
 | [`testkit`](testkit/README.md) | For tests only |

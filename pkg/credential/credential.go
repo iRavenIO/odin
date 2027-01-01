@@ -244,6 +244,9 @@ func (v *Verifier) check(r *http.Request) (Caller, error) {
 	if len(headers) > 1 || !strings.EqualFold(scheme, "Bearer") {
 		return Caller{}, errs.New("invalid_token")
 	}
+	if SigningPublicID(value) || SigningSecret(value) {
+		return Caller{}, errs.New("wrong_kind_of_key")
+	}
 	if v.named() && (strings.HasPrefix(value, "odk_") || len(r.Header.Values("odin-user")) > 0) {
 		return Caller{}, errs.New("invalid_token")
 	}
@@ -255,6 +258,9 @@ func (v *Verifier) check(r *http.Request) (Caller, error) {
 
 // Token judges a token that came in another way than as the credential of the request, such as in a body. It takes no key.
 func (v *Verifier) Token(ctx context.Context, raw string) (Caller, error) {
+	if SigningPublicID(raw) || SigningSecret(raw) {
+		return Caller{}, errs.New("wrong_kind_of_key")
+	}
 	c, err := v.token(ctx, raw)
 	if err != nil {
 		return Caller{}, err

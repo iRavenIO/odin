@@ -68,11 +68,12 @@ func (o *Origins) Allowed(ctx context.Context, origin string) bool {
 
 // What a script of an allowed origin may send and read. A header by itself gives no right: no cookie is taken,
 // and a caller outside a browser can send any. The lists are there so that nothing is opened by accident. No
-// header of a provider's key and none that an entry sets about the caller's network belongs in them.
+// header of a provider's key and none that an entry sets about the caller's network belongs in them. Nor does one
+// that sets the ceiling of a run: a service bounds a run, not a page.
 var (
 	sentNames = []string{"authorization", "content-type", "idempotency-key", "odin-user", "odin-policy",
 		"odin-model", "odin-provider", "odin-no-fallback", "odin-cache", "odin-trace", "odin-trace-id",
-		"odin-parent-id", "odin-session-id", "odin-prompt", "x-client-request-id",
+		"odin-parent-id", "odin-session-id", "odin-prompt", "odin-need", "traceparent", "x-client-request-id",
 		"user-agent"} // set by a provider's library, and asked for by the browsers that let a script set it
 	sentPrefixes = []string{"odin-tag-", "x-stainless-", "anthropic-", "openai-"}
 )
@@ -84,7 +85,9 @@ const (
 )
 
 const (
-	readHeaders = "odin-request-id, retry-after, odin-call-id, odin-cache, odin-served-model, odin-served-provider"
+	readHeaders = "odin-request-id, retry-after, odin-call-id, odin-cache, odin-served-model, odin-served-provider, " +
+		"odin-need, odin-retry, odin-tried, odin-tried-others, odin-left-out, odin-count-estimated, " +
+		"odin-run-ceiling-in-force, odin-run-ceiling-left, odin-run-calls-left"
 )
 
 // allow sets the headers of an answer to a request of an allowed origin. There is no

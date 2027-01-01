@@ -105,6 +105,17 @@ var all = []Product{
 			{Name: "sleipnir-api", Seals: []string{"runs", "credentials"}, Opens: []string{"runs"}},
 			{Name: "sleipnir-work", Seals: []string{"runs", "credentials"}, Opens: []string{"runs", "credentials"}},
 		}},
+	// The runner has no release yet, so a list must name it. Its events tell Dagr that a run ended.
+	{Name: "gleipnir", Title: "Gleipnir", Listed: true,
+		Services: []string{"api", "follow"},
+		Roles:    []Role{both("gleipnir", false)}},
+	// The service that answers requests seals what a schedule does, and the one that fires opens it and never seals.
+	{Name: "dagr", Title: "Dagr", Listed: true, Switch: "odin.dagr.enabled",
+		Services: []string{"api", "tick"},
+		Roles: []Role{
+			{Name: "dagr-api", Seals: []string{"what"}, Opens: []string{"what"}},
+			{Name: "dagr-tick", Opens: []string{"what"}},
+		}},
 	{Name: "yggdrasil", Title: "Yggdrasil", Front: true, Listed: true, ByDefault: true},
 	{Name: "draupnir", Title: "Draupnir", Front: true, Listed: true, ByDefault: true},
 }

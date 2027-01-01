@@ -13,6 +13,7 @@ The outside systems an Odin service needs while it is being developed, as one Do
 | `forseti-effective.token`, `forseti-documents.token` | The development tokens of Forseti's two services, each with the rights of its policy |
 | `brokkr-sign.token`, `brokkr-library.token` | The same for Brokkr's two services |
 | `sleipnir-api.token`, `sleipnir-work.token` | The same for Sleipnir's two services |
+| `dagr-api.token`, `dagr-tick.token` | The same for Dagr's two services |
 | [`init/`](init/README.md) | What is prepared after the start |
 
 ## Use

@@ -29,11 +29,14 @@ func TestOn(t *testing.T) {
 
 func TestDefault_LeavesOutAProductWithoutARelease(t *testing.T) {
 	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "yggdrasil", "draupnir"}, install.Default)
-	require.ElementsMatch(t, append([]string{"vor", "sleipnir"}, install.Default...), install.Products)
+	require.ElementsMatch(t, append([]string{"vor", "sleipnir", "gleipnir", "dagr"}, install.Default...), install.Products)
 	on, err := install.ParseProducts("vor")
 	require.NoError(t, err)
 	require.Equal(t, []string{"heimdall", "odin", "vor"}, on)
 	on, err = install.ParseProducts("odin,heimdall,sleipnir")
 	require.NoError(t, err)
 	require.Equal(t, []string{"heimdall", "odin", "sleipnir"}, on)
+	on, err = install.ParseProducts("dagr,gleipnir,odin,heimdall")
+	require.NoError(t, err)
+	require.Equal(t, []string{"heimdall", "odin", "gleipnir", "dagr"}, on)
 }

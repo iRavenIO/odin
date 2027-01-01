@@ -137,3 +137,25 @@ func TestEnsureStreams_OneCopyWithoutACluster(t *testing.T) {
 		require.Equal(t, jetstream.DiscardNew, s.CachedInfo().Config.Discard)
 	}
 }
+
+func TestEvents_KeepTheEndOfARun(t *testing.T) {
+	e := testkit.Stack(t)
+	q := e.Queue()
+	require.NoError(t, q.EnsureStreams(context.Background()))
+	mark := strings.TrimPrefix(e.Tenant, "tnt_")
+	for _, product := range []string{"sleipnir", "gleipnir", "dagr"} {
+		subject := "odin." + product + ".run.ended." + mark
+		require.NoError(t, q.Publish(context.Background(), subject, queue.Actor{Kind: "service", ID: product}, map[string]string{"run": "run_1"}))
+
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		seen := 0
+		err := q.Consume(ctx, "EVENTS", consumer(t, e), []string{subject}, func(context.Context, queue.Message) error {
+			seen++
+			cancel()
+			return nil
+		})
+		cancel()
+		require.ErrorIs(t, err, context.Canceled, product)
+		require.Equal(t, 1, seen, product)
+	}
+}

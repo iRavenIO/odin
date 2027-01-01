@@ -510,7 +510,7 @@ func TestPublicRoutes_BrandAndPortal(t *testing.T) {
 }
 
 func TestPublicRoutes_Products(t *testing.T) {
-	const forseti, brokkr, bifrost, route = "odin.forseti.enabled", "odin.brokkr.enabled", "odin.bifrost.enabled", "/odin/v1/products"
+	const forseti, brokkr, bifrost, dagr, route = "odin.forseti.enabled", "odin.brokkr.enabled", "odin.bifrost.enabled", "odin.dagr.enabled", "/odin/v1/products"
 	i, _ := begun(t)
 	ctx := context.Background()
 	answers := func(first, second bool) {
@@ -518,8 +518,9 @@ func TestPublicRoutes_Products(t *testing.T) {
 		a := i.ask(t, "", "GET", route, "")
 		require.Equal(t, 200, a.Status, a.Body)
 		require.Equal(t, "max-age=300", a.Header.Get("Cache-Control"))
-		// Bifröst stays off in all of this: the route lists it so.
-		require.JSONEq(t, fmt.Sprintf(`{"forseti":{"enabled":%t},"brokkr":{"enabled":%t},"bifrost":{"enabled":false}}`, first, second), a.Body)
+		// Bifröst and Dagr stay off in all of this: the route lists them so.
+		require.JSONEq(t, fmt.Sprintf(`{"forseti":{"enabled":%t},"brokkr":{"enabled":%t},"bifrost":{"enabled":false},"dagr":{"enabled":false}}`, first, second),
+			a.Body)
 		b, _, err := i.cache.Get(ctx, publish.EntryKey("odin"))
 		require.NoError(t, err)
 		var e publish.Entry
@@ -527,6 +528,7 @@ func TestPublicRoutes_Products(t *testing.T) {
 		require.Equal(t, first, e.Values[forseti].Value)
 		require.Equal(t, second, e.Values[brokkr].Value)
 		require.Equal(t, false, e.Values[bifrost].Value)
+		require.Equal(t, false, e.Values[dagr].Value)
 	}
 	away := func() {
 		t.Helper()
@@ -552,7 +554,7 @@ func TestPublicRoutes_Products(t *testing.T) {
 	refused := func() {
 		t.Helper()
 		for method, body := range map[string]string{"PUT": `{"value":true,"if_version":0}`, "DELETE": ""} {
-			for _, name := range []string{forseti, brokkr, bifrost} {
+			for _, name := range []string{forseti, brokkr, bifrost, dagr} {
 				a := i.ask(t, i.owner, method, "/odin/v1/settings/"+name+"?if_version=0", body)
 				require.Equal(t, 409, a.Status, a.Body)
 				require.Contains(t, a.Body, "setting_locked")
@@ -561,7 +563,7 @@ func TestPublicRoutes_Products(t *testing.T) {
 	}
 	refused()
 	// A row that came there in another way does not count.
-	for _, name := range []string{forseti, brokkr, bifrost} {
+	for _, name := range []string{forseti, brokkr, bifrost, dagr} {
 		_, err := i.store.Put(ctx, name, "true", "usr_a", 0)
 		require.NoError(t, err)
 	}

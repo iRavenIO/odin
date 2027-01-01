@@ -1344,12 +1344,13 @@ components:
   schemas:
     Products:
       type: object
-      required: ["forseti", "brokkr", "bifrost"]
+      required: ["forseti", "brokkr", "bifrost", "dagr"]
       description: "The optional products by name. More can come."
       properties:
         forseti: {"$ref": "#/components/schemas/Product"}
         brokkr: {"$ref": "#/components/schemas/Product"}
         bifrost: {"$ref": "#/components/schemas/Product"}
+        dagr: {"$ref": "#/components/schemas/Product"}
     Product:
       type: object
       required: ["enabled"]
@@ -1459,7 +1460,7 @@ components:
       properties:
         state: {"type": "string", "enum": ["fresh", "setup", "installed"]}
         version: {"type": "string"}
-        products: {"type": "array", "description": "The products that are on.", "items": {"type": "string", "enum": ["heimdall", "odin", "huginn", "saga", "muninn", "vor", "sleipnir", "yggdrasil", "draupnir"]}}
+        products: {"type": "array", "description": "The products that are on.", "items": {"type": "string", "enum": ["heimdall", "odin", "huginn", "saga", "muninn", "vor", "sleipnir", "gleipnir", "dagr", "yggdrasil", "draupnir"]}}
         steps: {"type": "object", "additionalProperties": {"$ref": "#/components/schemas/Step"}}
         required_missing: {"type": "array", "items": {"type": "string"}}
         upgrade:

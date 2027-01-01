@@ -34,6 +34,7 @@ var proofs = map[string]bool{
 	"odin.brand.name":                               false,
 	"odin.bifrost.enabled":                          true,
 	"odin.brokkr.enabled":                           true,
+	"odin.dagr.enabled":                             true,
 	"odin.events.keep_days":                         true,
 	"odin.forseti.enabled":                          true,
 	"odin.mail.per_address_per_hour":                true,

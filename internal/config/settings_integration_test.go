@@ -28,6 +28,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/cache"
 	"github.com/iRavenIO/odin/pkg/clock"
 	"github.com/iRavenIO/odin/pkg/errs"
+	"github.com/iRavenIO/odin/pkg/install"
 	"github.com/iRavenIO/odin/pkg/logx"
 	"github.com/iRavenIO/odin/pkg/migrate"
 	"github.com/iRavenIO/odin/pkg/queue"
@@ -391,7 +392,7 @@ func streams(t *testing.T, e *testkit.Env, subject string) {
 			require.NoError(t, js.DeleteStream(ctx, name))
 		}
 	})
-	require.NoError(t, e.Queue().EnsureStreams(ctx))
+	require.NoError(t, e.Queue().EnsureStreams(ctx, install.Products...))
 }
 
 func TestRun_TakesADeclarationFromTheQueue(t *testing.T) {

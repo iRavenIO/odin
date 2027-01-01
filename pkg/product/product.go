@@ -42,6 +42,9 @@ type Stream struct {
 	Bytes, SmallBytes int64
 	// Everywhere is a stream that an installation has also without the product in its list.
 	Everywhere bool
+	// Named is a stream that only an installation whose list names the product has: without a list it is not made. So
+	// an account with no room for it meets no new stream in an upgrade.
+	Named bool
 }
 
 // Role is one account at the key service.
@@ -88,6 +91,15 @@ var all = []Product{
 		Roles: []Role{both("forseti-effective", false, "signing"), both("forseti-documents", false)}},
 	{Name: "brokkr", Title: "Brokkr", Switch: "odin.brokkr.enabled",
 		Roles: []Role{both("brokkr-sign", false, "signing"), both("brokkr-library", false, "bundles")}},
+	// The service that answers requests writes the log of a run and reads it. The one that works on runs does so too, and
+	// alone opens the credential of a run.
+	{Name: "sleipnir", Title: "Sleipnir", Listed: true,
+		Services: []string{"api", "work"},
+		Streams:  []Stream{{Name: "SLEIPNIR", Subject: "odin.cmd.sleipnir.>", Kept: time.Hour, Bytes: 16 << 20, SmallBytes: 4 << 20, Named: true}},
+		Roles: []Role{
+			{Name: "sleipnir-api", Seals: []string{"runs", "credentials"}, Opens: []string{"runs"}},
+			{Name: "sleipnir-work", Seals: []string{"runs"}, Opens: []string{"runs", "credentials"}},
+		}},
 	{Name: "yggdrasil", Title: "Yggdrasil", Front: true, Listed: true, ByDefault: true},
 	{Name: "draupnir", Title: "Draupnir", Front: true, Listed: true, ByDefault: true},
 }

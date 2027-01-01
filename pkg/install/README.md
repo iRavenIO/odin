@@ -25,7 +25,7 @@ The states are `fresh`, `setup` and `installed`. No entry means `fresh`.
 - An entry without a list of products, as an older Odin writes it, means that all are on.
 - `ParseProducts` reads `ODIN_PRODUCTS`, which only Odin's program has. Heimdall and Odin are always on.
 - `Products` and `Default` are made from the table in [`pkg/product`](../product/README.md).
-- Without `ODIN_PRODUCTS`, `Default` is on: every product that has a release. Vör has none yet and is on only when the list names it.
+- Without `ODIN_PRODUCTS`, `Default` is on: every product that has a release. Vör and Sleipnir have none yet and are on only when the list names them.
 - Only the state `installed` is remembered, for 5 seconds. The other states must be seen at once.
 - The setup code is published as a hash, and only until it is used. `CheckSetupCode` does not limit tries; the route that calls it does.
 - The reader takes the present form of the entry and the one before it.

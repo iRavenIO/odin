@@ -38,6 +38,23 @@ func TestPolicyOfDagr_OneServiceSealsAndBothOpen(t *testing.T) {
 		require.ErrorIs(t, err, sealer.ErrRefused, policy)
 	}
 
+	// The secret of a hook: the service that answers seals it and cannot read it back.
+	sealed, err = api.Seal(ctx, "odin-dagr-hooks", content, "a")
+	require.NoError(t, err)
+	plain, err := tick.Open(ctx, "odin-dagr-hooks", sealed, "a")
+	require.NoError(t, err)
+	require.Equal(t, content, plain)
+	_, err = api.Open(ctx, "odin-dagr-hooks", sealed, "a")
+	require.ErrorIs(t, err, sealer.ErrRefused)
+	_, err = tick.Seal(ctx, "odin-dagr-hooks", content, "a")
+	require.ErrorIs(t, err, sealer.ErrRefused)
+	for policy, other := range others {
+		_, err = other.Open(ctx, "odin-dagr-hooks", sealed, "a")
+		require.ErrorIs(t, err, sealer.ErrRefused, policy)
+		_, err = other.Seal(ctx, "odin-dagr-hooks", content, "a")
+		require.ErrorIs(t, err, sealer.ErrRefused, policy)
+	}
+
 	// Odin seals a setting of Dagr, and both services open it and cannot seal one.
 	sealed, err = odin.Seal(ctx, "odin-dagr-settings", content, "a")
 	require.NoError(t, err)

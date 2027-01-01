@@ -29,6 +29,7 @@ key odin-sleipnir-credentials
 key odin-gleipnir-settings
 key odin-dagr-settings
 key odin-dagr-what
+key odin-dagr-hooks
 key odin-mimir-settings
 key odin-mimir-signing
 key odin-mail-address
@@ -128,11 +129,13 @@ role gleipnir
 may gleipnir decrypt odin-gleipnir-settings
 role dagr-api
 may dagr-api encrypt odin-dagr-what
+may dagr-api encrypt odin-dagr-hooks
 may dagr-api decrypt odin-dagr-what
 may dagr-api decrypt odin-dagr-settings
 token dagr-api
 role dagr-tick
 may dagr-tick decrypt odin-dagr-what
+may dagr-tick decrypt odin-dagr-hooks
 may dagr-tick decrypt odin-dagr-settings
 token dagr-tick
 role mimir-door

@@ -13,6 +13,7 @@ import (
 	"github.com/nats-io/nats.go/jetstream"
 
 	"github.com/iRavenIO/odin/pkg/logx"
+	"github.com/iRavenIO/odin/pkg/product"
 )
 
 // Stream is one of the streams of an installation.
@@ -36,16 +37,26 @@ const streamsForm = 1
 
 // Streams are made, and brought to these settings, by a product's migrate command. The sizes are reckoned in the
 // README of this package.
-var Streams = []Stream{
-	{Name: "EVENTS", Subjects: []string{"odin.heimdall.>", "odin.odin.>", "odin.huginn.>", "odin.saga.>", "odin.muninn.>",
-		"odin.vor.>", "odin.forseti.>", "odin.brokkr.>"}, Kept: 14 * 24 * time.Hour, MaxBytes: 4 << 30},
-	{Name: "MAIL", Subjects: []string{"odin.cmd.mail.>"}, Kept: time.Hour, MaxBytes: 64 << 20, Commands: true},
-	{Name: "TRACE", Subjects: []string{"odin.cmd.saga.>"}, Kept: 24 * time.Hour, MaxBytes: 2 << 30, Commands: true,
-		Product: "saga"},
-	{Name: "WEBHOOK", Subjects: []string{"odin.cmd.odin.webhook"}, Kept: 5 * 24 * time.Hour, MaxBytes: 256 << 20,
-		Commands: true},
-	{Name: "VOR", Subjects: []string{"odin.cmd.vor.>"}, Kept: 7 * 24 * time.Hour, MaxBytes: 64 << 20, Commands: true,
-		Product: "vor"},
+// The first one takes the events of every product. The others are the streams of commands in the table of products.
+var Streams, smallBytes = streams(product.All())
+
+func streams(products []product.Product) ([]Stream, map[string]int64) {
+	events := Stream{Name: "EVENTS", Kept: 14 * 24 * time.Hour, MaxBytes: 4 << 30}
+	small := map[string]int64{"EVENTS": 1 << 30}
+	var commands []Stream
+	for _, p := range products {
+		if !p.Front {
+			events.Subjects = append(events.Subjects, "odin."+p.Name+".>")
+		}
+		for _, s := range p.Streams {
+			one := Stream{Name: s.Name, Subjects: []string{s.Subject}, Kept: s.Kept, MaxBytes: s.Bytes, Commands: true, Product: p.Name}
+			if s.Everywhere {
+				one.Product = ""
+			}
+			commands, small[s.Name] = append(commands, one), s.SmallBytes
+		}
+	}
+	return append([]Stream{events}, commands...), small
 }
 
 const (
@@ -70,11 +81,7 @@ const (
 // "small" for a server with little disk. Every product of an installation has the same.
 const SizeVariable = "ODIN_QUEUE_SIZE"
 
-// smallBytes are the bounds of a small installation. How long a message is kept is the same in both.
-var smallBytes = map[string]int64{"EVENTS": 1 << 30, "MAIL": 16 << 20, "TRACE": 512 << 20, "WEBHOOK": 64 << 20,
-	"VOR": 16 << 20}
-
-// Sized gives the streams in a size, "full" or "small".
+// Sized gives the streams in a size, "full" or "small". How long a message is kept is the same in both.
 func Sized(size string) ([]Stream, error) {
 	switch size {
 	case "", "full":

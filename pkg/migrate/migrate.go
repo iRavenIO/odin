@@ -18,6 +18,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/clock"
 	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/instance"
+	"github.com/iRavenIO/odin/pkg/product"
 	"github.com/iRavenIO/odin/pkg/rq"
 	"github.com/iRavenIO/odin/pkg/version"
 )
@@ -203,7 +204,7 @@ type Conn interface {
 }
 
 // traceProducts are the products that have a database in the trace store.
-var traceProducts = []string{"odin", "huginn", "saga", "vor"}
+var traceProducts = product.Names(func(p product.Product) bool { return p.Traces })
 
 var (
 	comment = regexp.MustCompile(`--[^\n]*`)

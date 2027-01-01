@@ -4,7 +4,8 @@ The scripts that prepare the development stack after it starts. `dev/compose.yam
 
 | File | What it does |
 |---|---|
-| `keyservice.sh` | Turns on the transit engine, makes the keys, one policy per product and two for Forseti and for Brokkr, and a token for each of those |
+| `keyservice.sh` | Turns on the transit engine and makes what `keyservice.txt` names: the keys, a policy for each role, and a token where a product has several roles |
+| `keyservice.txt` | Made from the table of products: `go test ./pkg/product -update` |
 | `cache.sh` | Gives the one cache node every slot |
 | `bucket.sh` | Makes the bucket `odin-dev` |
 | `clickhouse.sql` | Makes the databases `odin`, `huginn`, `saga` and `vor` |

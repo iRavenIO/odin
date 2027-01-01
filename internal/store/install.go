@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/iRavenIO/odin/pkg/install"
+	"github.com/iRavenIO/odin/pkg/product"
 	"github.com/iRavenIO/odin/pkg/rq"
 	"github.com/iRavenIO/odin/pkg/version"
 )
@@ -227,10 +228,10 @@ func (s *Store) Declared(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// Applied returns, for each product that has tables, the highest number of its migrations that is recorded.
+// Applied returns, for each product that an upgrade judges and that has tables, the highest number of its migrations that is recorded.
 func (s *Store) Applied(ctx context.Context) (map[string]int, error) {
 	out := map[string]int{}
-	for _, product := range []string{"odin", "heimdall", "huginn", "saga", "muninn"} {
+	for _, product := range product.Names(func(p product.Product) bool { return p.Judged }) {
 		rows, err := s.DB.Query(ctx, rq.Strong, rq.Stmt{SQL: "SELECT COALESCE(MAX(number), 0) FROM " + product + "_schema_migration"})
 		var refused *rq.SQLError
 		if errors.As(err, &refused) && strings.Contains(refused.Error(), "no such table") {

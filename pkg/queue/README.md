@@ -38,6 +38,8 @@ return nil
 
 ## Streams
 
+The streams of commands, and the products whose events `EVENTS` takes, come from the table in [`pkg/product`](../product/README.md).
+
 | Stream | Kept | A message goes | At most, each copy | Small | What it holds |
 |---|---|---|---|---|---|
 | `EVENTS` | 14 days | after its time | 4 GiB | 1 GiB | ids and numbers, about 1 KB each |

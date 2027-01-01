@@ -4,13 +4,24 @@ import (
 	"encoding/json"
 
 	"github.com/iRavenIO/odin/pkg/cache"
+	"github.com/iRavenIO/odin/pkg/product"
 )
 
 // ProductsKey is where the entry with the optional products is.
 var ProductsKey = cache.Key("odin", "products")
 
 // optional are the settings that say whether an optional product is on, by the product's name.
-var optional = map[string]string{"forseti": "odin.forseti.enabled", "brokkr": "odin.brokkr.enabled"}
+var optional = switches()
+
+func switches() map[string]string {
+	out := map[string]string{}
+	for _, p := range product.All() {
+		if p.Switch != "" {
+			out[p.Name] = p.Switch
+		}
+	}
+	return out
+}
 
 // Product is what everybody may know of an optional product.
 type Product struct {

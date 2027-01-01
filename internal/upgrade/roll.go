@@ -10,18 +10,22 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/pkg/cache"
+	"github.com/iRavenIO/odin/pkg/product"
 	"github.com/iRavenIO/odin/pkg/queue"
 	"github.com/iRavenIO/odin/pkg/version"
 )
 
 // Services are the services of each product that has any. A product that declared settings is waited for with all.
-var Services = map[string][]string{
-	"odin":     {"config", "events", "mail"},
-	"heimdall": {"auth", "members", "keys"},
-	"huginn":   {"gateway", "catalog", "meter", "jobs"},
-	"saga":     {"ingest", "query", "evals"},
-	"muninn":   {"store", "data", "index"},
-	"vor":      {"ingest", "query"},
+var Services = services()
+
+func services() map[string][]string {
+	out := map[string][]string{}
+	for _, p := range product.All() {
+		if len(p.Services) > 0 {
+			out[p.Name] = p.Services
+		}
+	}
+	return out
 }
 
 // Service is how many copies of a service run, and how many of them run the new release.

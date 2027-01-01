@@ -56,8 +56,8 @@ func TestStreams_AChangedSettingNeedsANewForm(t *testing.T) {
 	require.Equal(t, []string{"1",
 		"EVENTS: 336h0m0s, twice within 2m0s, 4294967296 or 1073741824 bytes, DiscardNew, Limits",
 		"MAIL: 1h0m0s, twice within 2m0s, 67108864 or 16777216 bytes, DiscardNew, WorkQueue",
-		"TRACE: 24h0m0s, twice within 2m0s, 2147483648 or 536870912 bytes, DiscardNew, WorkQueue",
 		"WEBHOOK: 120h0m0s, twice within 2m0s, 268435456 or 67108864 bytes, DiscardNew, WorkQueue",
+		"TRACE: 24h0m0s, twice within 2m0s, 2147483648 or 536870912 bytes, DiscardNew, WorkQueue",
 		"VOR: 168h0m0s, twice within 2m0s, 67108864 or 16777216 bytes, DiscardNew, WorkQueue",
 	}, got)
 }

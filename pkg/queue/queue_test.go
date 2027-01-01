@@ -3,10 +3,13 @@ package queue
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/iRavenIO/odin/pkg/product"
 )
 
 func TestEnvelope_Shape(t *testing.T) {
@@ -53,11 +56,35 @@ func TestStreamsOf_LeavesOutWhatOnlyAnOffProductReads(t *testing.T) {
 		}
 		return out
 	}
-	require.Equal(t, []string{"EVENTS", "MAIL", "TRACE", "WEBHOOK", "VOR"}, names())
-	require.Equal(t, []string{"EVENTS", "MAIL", "TRACE", "WEBHOOK"}, names("odin", "saga"))
+	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "TRACE", "VOR"}, names())
+	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "TRACE"}, names("odin", "saga"))
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK"}, names("huginn"))
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "VOR"}, names("vor"))
 	require.Len(t, Streams, 5)
+}
+
+// What release 0.7.0 made. An upgrade must find the same, or it changes a stream.
+func TestStreams_AreThoseOfTheListByHand(t *testing.T) {
+	day := 24 * time.Hour
+	require.ElementsMatch(t, []Stream{
+		{Name: "EVENTS", Subjects: []string{"odin.heimdall.>", "odin.odin.>", "odin.huginn.>", "odin.saga.>", "odin.muninn.>",
+			"odin.vor.>", "odin.forseti.>", "odin.brokkr.>"}, Kept: 14 * day, MaxBytes: 4 << 30},
+		{Name: "MAIL", Subjects: []string{"odin.cmd.mail.>"}, Kept: time.Hour, MaxBytes: 64 << 20, Commands: true},
+		{Name: "TRACE", Subjects: []string{"odin.cmd.saga.>"}, Kept: day, MaxBytes: 2 << 30, Commands: true, Product: "saga"},
+		{Name: "WEBHOOK", Subjects: []string{"odin.cmd.odin.webhook"}, Kept: 5 * day, MaxBytes: 256 << 20, Commands: true},
+		{Name: "VOR", Subjects: []string{"odin.cmd.vor.>"}, Kept: 7 * day, MaxBytes: 64 << 20, Commands: true, Product: "vor"},
+	}, Streams)
+	require.Equal(t, map[string]int64{"EVENTS": 1 << 30, "MAIL": 16 << 20, "TRACE": 512 << 20, "WEBHOOK": 64 << 20, "VOR": 16 << 20},
+		smallBytes)
+}
+
+func TestStreams_AProductComesInByOneEntry(t *testing.T) {
+	made := product.Product{Name: "made", Streams: []product.Stream{{Name: "MADE", Subject: "odin.cmd.made.>", Kept: time.Hour, Bytes: 2, SmallBytes: 1}}}
+	got, small := streams(append(product.All(), made))
+	require.Equal(t, append(slices.Clone(Streams[0].Subjects), "odin.made.>"), got[0].Subjects)
+	require.Equal(t, append(slices.Clone(Streams[1:]),
+		Stream{Name: "MADE", Subjects: []string{"odin.cmd.made.>"}, Kept: time.Hour, MaxBytes: 2, Commands: true, Product: "made"}), got[1:])
+	require.EqualValues(t, 1, small["MADE"])
 }
 
 // The room of an installation with every product, in bytes. A chart that installs them all reserves this much.

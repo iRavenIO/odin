@@ -1,0 +1,273 @@
+{
+  "key_sets": {
+    "https://odin.example.com/other": [
+      {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "Cj47wsOUfYFdiR4nqOKh5HcevDWIyZ-m_boMQCrGnSM",
+        "y": "KxlH7YCL2pq5zcEbRM7ySsXPFtLMIt9udXa66HiXloo",
+        "kid": "1M58qdtltpL0TMXq8Jm3isjxfb_Iso3CvGtLxi7BXqs",
+        "alg": "ES256",
+        "use": "sig"
+      }
+    ],
+    "https://odin.example.com/thing": [
+      {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "zudzy-WwBYELYasd6uHAX8giXlSGCozgoD1k4kVS4wg",
+        "y": "SqG4se5GgY8NrzTPr1dt02UQDXGMFmAgTuSfHSAY0eU",
+        "kid": "QGFaJBJDZ9ovS0y3KHx_mY8sRTS4ftacGlT-pVRcQ-I",
+        "alg": "ES256",
+        "use": "sig"
+      },
+      {
+        "kty": "EC",
+        "crv": "P-256",
+        "x": "8iveSGEX_2qqdqc0VFape2F6KTVDVCP1zjs3vjbeHxk",
+        "y": "SbhHDUUEFLmRnUGuPQyWlSVKU11ORqibNJawdc9paH0",
+        "kid": "fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ",
+        "alg": "ES256",
+        "use": "sig"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "good",
+      "file": "good.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "",
+      "body": "{\"published_by\": \"usr_a\",  \"digest\":\"sha256:\u003cé\u0026\u003e\", \"n\":2.50}"
+    },
+    {
+      "name": "good under a head of another state",
+      "file": "good_under_a_head_of_another_state.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":9,\"seq\":0,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "",
+      "body": "{\"published_by\": \"usr_a\",  \"digest\":\"sha256:\u003cé\u0026\u003e\", \"n\":2.50}"
+    },
+    {
+      "name": "no envelope",
+      "file": "no_envelope.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "cut off",
+      "file": "cut_off.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "a header with crit",
+      "file": "a_header_with_crit.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "a header without a kid",
+      "file": "a_header_without_a_kid.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "another type",
+      "file": "another_type.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_type"
+    },
+    {
+      "name": "a document as a record",
+      "file": "a_document_as_a_record.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_type"
+    },
+    {
+      "name": "algorithm none",
+      "file": "algorithm_none.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_algorithm"
+    },
+    {
+      "name": "algorithm none without a signature",
+      "file": "algorithm_none_without_a_signature.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_algorithm"
+    },
+    {
+      "name": "algorithm HS256",
+      "file": "algorithm_HS256.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_algorithm"
+    },
+    {
+      "name": "a key that is only in the record",
+      "file": "a_key_that_is_only_in_the_record.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_key_unknown"
+    },
+    {
+      "name": "a key of another issuer",
+      "file": "a_key_of_another_issuer.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_key_unknown"
+    },
+    {
+      "name": "signed by another key",
+      "file": "signed_by_another_key.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_signature"
+    },
+    {
+      "name": "another payload",
+      "file": "another_payload.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_signature"
+    },
+    {
+      "name": "another version",
+      "file": "another_version.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_version"
+    },
+    {
+      "name": "no version",
+      "file": "no_version.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "no body",
+      "file": "no_body.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "the payload of a document",
+      "file": "the_payload_of_a_document.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "an expiry",
+      "file": "an_expiry.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_malformed"
+    },
+    {
+      "name": "another issuer",
+      "file": "another_issuer.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_issuer"
+    },
+    {
+      "name": "another tenant",
+      "file": "another_tenant.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_wrong_tenant"
+    },
+    {
+      "name": "no head",
+      "file": "no_head.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "",
+      "refusal": "signed_head_missing"
+    },
+    {
+      "name": "a head of another form",
+      "file": "a_head_of_another_form.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":2,\"epoch\":3,\"seq\":41,\"kid\":\"x\"}",
+      "refusal": "signed_head_missing"
+    },
+    {
+      "name": "a key that is published and not the live one",
+      "file": "a_key_that_is_published_and_not_the_live_one.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":3,\"seq\":41,\"kid\":\"fwK48UHhwFCOYpqaRAKxxDcNJaCEKk7LSYMJhmH5vdQ\",\"more\":{\"x\":1}}",
+      "refusal": "signed_stale"
+    },
+    {
+      "name": "a head of the key before",
+      "file": "a_head_of_the_key_before.json",
+      "type": "thing-record+jws",
+      "issuer": "https://odin.example.com/thing",
+      "tenant": "tnt_a",
+      "head": "{\"v\":1,\"epoch\":2,\"seq\":7,\"kid\":\"QGFaJBJDZ9ovS0y3KHx_mY8sRTS4ftacGlT-pVRcQ-I\",\"more\":{\"x\":1}}",
+      "refusal": "signed_stale"
+    }
+  ]
+}

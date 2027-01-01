@@ -6,6 +6,7 @@ Documents that a product signs for a client, and that a client or another servic
 |---|---|
 | `seal.go` | `Payload`, `Seal` |
 | `open.go` | `Open`, `Expect`, `ForPerson`, `NoPerson`, `Cluster` |
+| `record.go` | `Record`, `SealRecord`, `OpenRecord`, `ExpectRecord`, `Beside`: a statement of what was |
 | `device.go` | `Device`, `Rule`, `NoRule`, `Held` |
 | `mark.go` | `Marks`, `FileMarks`, `ForgetMark`: what a device remembers |
 | `lock_*.go` | The lock of a folder of marks on each system |
@@ -77,6 +78,22 @@ Each step has its own refusal, and the first that fails ends the check.
 6. On a device, in place of step 5, the mark and the epochs, as the next two sections say.
 
 The head is a JSON object that the product publishes in the cache: `{"v":1,"epoch":3,"seq":41,"kid":"..."}` and the product's own members.
+
+## The record
+
+A record is a second, smaller form: a statement of what was, such as who published a thing, who checked it and the digest of its files. It is for no person and has no expiry and no counter. It is a JWS of the same form, with a `typ` that the product names, and the payload:
+
+```json
+{ "v": 1, "iss": "https://odin.example.com/thing", "tid": "tnt_...", "body": {} }
+```
+
+A payload with any other member is refused, so a document is never read as a record. `SealRecord` signs one, and `OpenRecord` checks it against an `ExpectRecord`: the `typ`, the issuer, the tenant, the way to the keys, and exactly one of two ways. Without one of them it gives an error that is no refusal.
+
+1. The record has the expected `typ` (`signed_wrong_type`), the algorithm ES256 (`signed_wrong_algorithm`) and a `kid` that the expected issuer publishes (`signed_key_unknown`, or `signed_keys_unavailable`). A key that stands inside the record is never used.
+2. The signature is valid (`signed_wrong_signature`). The payload has the known version (`signed_wrong_version`) and exactly its parts (`signed_malformed`). The issuer and the tenant are the expected ones (`signed_wrong_issuer`, `signed_wrong_tenant`).
+3. **The `kid` is the live key** (`signed_stale`). On a cluster (`OnCluster`) it is the `kid` of the head that the caller read; a head that is absent or cannot be read is `signed_head_missing`. On a device (`OnDevice`, a `Beside`) it is the key of the epoch in the mark of a document of the same issuer that the device took with `Open`. The mark is checked as for that document. With no such document it is `signed_nothing_held`, and after an epoch that began without the key of the mark `signed_epoch_ended`. A device needs no network for a record.
+
+**A record ends with its epoch, whatever the reason of the new one, a planned change too.** The key before can still be in the key set then; its records are stale all the same. So a product signs its records at each request from its own rows and keeps no signed record, and a client fetches them again. Work that waits with old records must be given new ones: a queued task that carries a record from before the new epoch is refused when it runs.
 
 ## The mark of a device
 
@@ -150,6 +167,9 @@ The standard library only, so that a program on a device can use it. A test hold
 ```sh
 go test ./pkg/signed
 go test ./pkg/signed -run 'TestOpen_EachStep|TestDevice_Stories$' -update # writes testdata anew, with new keys
+go test ./pkg/signed -run 'TestOpenRecord_EachStep' -update             # the same for testdata/records
 ```
+
+`testdata/records/cases.json` has the same for records on a cluster: the key sets, and for each file the `typ`, the issuer, the tenant, the head and the refusal, or the body when it opens.
 
 A library in another language reads `testdata/cases.json`: the key sets, and for each file what is expected, the time, the head and the refusal, or the body when it opens. `person` is null where a document for nobody is expected. `testdata/device.json` has stories of a device: what the issuer publishes at each step, what the device does, and what comes of it.

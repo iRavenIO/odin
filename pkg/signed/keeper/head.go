@@ -15,15 +15,16 @@ import (
 )
 
 var (
-	// ErrBehind is a database that holds less than the head in the cache, or less than this copy has read from it before: it
-	// was lost or came back from a backup, or somebody wrote a false head. Nothing is signed until an epoch begins with the
-	// reason restored.
+	// ErrBehind is a database that holds less than the head in the cache, or less than this copy has read from it
+	// before: it was lost or came back from a backup, or somebody wrote a false head. Nothing is signed until an epoch
+	// begins with the reason restored.
 	ErrBehind = errors.New("keeper: the store is behind what was published; start an epoch with the reason restored")
 	// ErrHead is a head that is not in the cache or cannot be read.
 	ErrHead = errors.New("keeper: there is no head that can be read")
 	// ErrMembers is a function of the product that did not give exactly the members that were named.
 	ErrMembers = errors.New("keeper: the product did not give exactly the members of the head that it named")
-	// ErrNoEpoch is a name without a state and without a trace of one: the service that signs has not made the first key yet.
+	// ErrNoEpoch is a name without a state and without a trace of one: the service that signs has not made the first
+	// key yet.
 	ErrNoEpoch = errors.New("keeper: there is no epoch yet")
 )
 
@@ -42,9 +43,9 @@ type Members struct {
 	values func(ctx context.Context, name string) (map[string]any, error)
 }
 
-// WithMembers names the members and the function that gives their values for the head of a name. The function gives every
-// member, each time; a value may be nil. It is called after epoch and seq are read, so a change of a value belongs into
-// one request with Bump: else a slower copy can write the value from before.
+// WithMembers names the members and the function that gives their values for the head of a name. The function gives
+// every member, each time; a value may be nil. It is called after epoch and seq are read, so a change of a value
+// belongs into one request with Bump: else a slower copy can write the value from before.
 func WithMembers(values func(ctx context.Context, name string) (map[string]any, error), names ...string) Members {
 	return Members{true, slices.Clone(names), values}
 }
@@ -113,14 +114,16 @@ func above(h signed.Head, epoch, seq int64) bool {
 }
 
 // past tells whether a state that was published, or read from the database before, cannot be one from before now: it is
-// higher, or its epoch had another key, which is an epoch that a loss or a restore took away and that began a second time.
+// higher, or its epoch had another key, which is an epoch that a loss or a restore took away and that began a second
+// time.
 func past(before, now signed.Head) bool {
 	return above(before, now.Epoch, now.Seq) || before.Epoch == now.Epoch && before.Kid != now.Kid
 }
 
 // WriteHead writes the head of a name from the database. The product calls it after each change, before it answers. It
-// never writes a lower state: if the cache holds a higher one, or this copy has read a higher one before, it writes nothing
-// and gives ErrBehind. It does the same when the database has no state at all and one of the two shows that there was one.
+// never writes a lower state: if the cache holds a higher one, or this copy has read a higher one before, it writes
+// nothing and gives ErrBehind. It does the same when the database has no state at all and one of the two shows that
+// there was one.
 func (r *Reader) WriteHead(ctx context.Context, name string) error {
 	if err := r.knows(name); err != nil {
 		return err
@@ -130,9 +133,9 @@ func (r *Reader) WriteHead(ctx context.Context, name string) error {
 			return err
 		}
 		before, lost := r.remembered(name), r.lostHead(name)
-		// The cache is read before the database, and so is what this copy remembers. A head is written after its change, so
-		// what the cache holds must be in the database by then. In the other order a change in between would look like a
-		// store that is behind.
+		// The cache is read before the database, and so is what this copy remembers. A head is written after its
+		// change, so what the cache holds must be in the database by then. In the other order a change in between would
+		// look like a store that is behind.
 		seen, old, exists, there, err := r.head(ctx, name)
 		if err != nil {
 			return err
@@ -213,8 +216,8 @@ func (r *Reader) swap(ctx context.Context, name string, exists bool, old, next s
 	return n == 1, nil
 }
 
-// Pass writes every head again. The product runs it every 60 seconds in every copy, so that a cache that was emptied has
-// them back. A store that is behind is no error of Pass: Behind and OnBehind say it.
+// Pass writes every head again. The product runs it every 60 seconds in every copy, so that a cache that was emptied
+// has them back. A store that is behind is no error of Pass: Behind and OnBehind say it.
 func (r *Reader) Pass(ctx context.Context) error {
 	var failed error
 	for _, name := range r.names {
@@ -232,8 +235,8 @@ func (r *Reader) current(ctx context.Context, name string, epoch, seq int64) (si
 		return h, fmt.Errorf("%w: %w", ErrHead, err)
 	}
 	before, look := r.remembered(name), r.namesBehind()
-	// A head or a memory above the numbers of the caller is a change since it read them, or a store that is behind. A head
-	// below them was not written yet. In each case the database is asked.
+	// A head or a memory above the numbers of the caller is a change since it read them, or a store that is behind. A
+	// head below them was not written yet. In each case the database is asked.
 	doubt := there && (h.Epoch != epoch || h.Seq > seq || past(before, h)) || above(before, epoch, seq)
 	if doubt && !slices.Contains(look, name) {
 		look = append(look, name)

@@ -642,13 +642,15 @@ func TestStart_AFalseHeadUsesUpNoNumbers(t *testing.T) {
 		require.ErrorContains(t, err, "thing:live:second")
 	}
 	head(topmost)
-	for _, above := range []int64{topmost - 1, topmost, 1<<53 - 1} {
+	for _, above := range []int64{topmost - 2, topmost - 1, topmost, 1<<53 - 1} {
 		_, err := s.start(k, signed.Restored, above, "r1")
 		require.ErrorIs(t, err, ErrNoNumber, "%d: the hard bound needs a deleted head", above)
 	}
 	s.setHeads(nil)
-	_, err := s.start(k, signed.Restored, topmost, "r1")
-	require.ErrorIs(t, err, ErrNoNumber)
+	for _, above := range []int64{topmost - 1, topmost} {
+		_, err := s.start(k, signed.Restored, above, "r1")
+		require.ErrorIs(t, err, ErrNoNumber, above)
+	}
 	began, err := s.start(k, signed.Stolen, 0, "r2")
 	require.NoError(t, err)
 	require.EqualValues(t, 2, began.Epoch, "nothing was used up")
@@ -665,8 +667,14 @@ func TestStart_AFalseHeadUsesUpNoNumbers(t *testing.T) {
 	require.NoError(t, err, "the owner named it")
 	require.Equal(t, last+farAbove+2, began.Epoch)
 
-	_, err = s.start(k, signed.Restored, topmost-1, "r5")
+	// The highest epoch that restored begins is one under the bound, so its own head is never too high to be true.
+	began, err = s.start(k, signed.Restored, topmost-2, "r5")
 	require.NoError(t, err)
+	require.EqualValues(t, topmost-1, began.Epoch)
+	require.NoError(t, s.signs(k))
+	_, err = s.start(k, signed.Restored, 0, "r6")
+	require.ErrorIs(t, err, ErrNoNumber)
+	require.NotContains(t, err.Error(), "delete it", "the true head is not called false: the numbers have ended")
 	for _, reason := range []signed.Reason{signed.Changed, signed.Stolen} {
 		_, err = s.start(k, reason, 0, "above "+string(reason))
 		require.NoError(t, err, "a key can always be replaced")

@@ -74,7 +74,7 @@ The product mounts two routes under its own path, open to anyone:
 | `restored` | The database came back from a backup | The new key alone | Ends at once |
 
 - After an error, call `Start` again with the same `request`. It finishes what is missing and makes no second epoch. `OnEpoch` can then be told of one epoch twice.
-- `changed` without the old key is `ErrOldKey`: use `lost`.
+- `changed` without the old key is `ErrOldKey`. Try again first: the key service may only be away, and the keeper asks it again after 10 seconds. Use `lost` only when the key stays closed although the key service answers, because `lost` empties the sealed form of the old key for good.
 - An ended key loses its sealed form, so a later thief of the database finds nothing to open. Older backups still hold it.
 - `restored` needs a hook or `NoHook()`. The hook's statements run in the transaction of the epoch. A product makes sure with them that numbers of its own never repeat.
 - The number is one above every epoch that the database and the heads know of, and above `epochAbove`. The numbers can have a gap, and only before `restored`. So while a head is above the database, the other reasons are `ErrBehind`.

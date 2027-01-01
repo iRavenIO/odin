@@ -14,13 +14,15 @@ import (
 const (
 	// farAbove is how far a head may be above the database before the owner has to name the epoch.
 	farAbove = 1_000_000
-	// topmost is an epoch that no product reaches. Nothing begins above it, so that numbers are always left.
+	// topmost is an epoch that no product reaches. The reason restored begins nothing at it or above, so that a head it
+	// wrote is never taken for one that is too high to be true.
 	topmost = 1 << 32
 )
 
 var (
 	// ErrOldKey is a planned change without the old key, which has to sign too.
-	ErrOldKey = errors.New("keeper: a planned change needs the old key, which cannot be opened; start the epoch with the reason lost")
+	ErrOldKey = errors.New("keeper: a planned change needs the old key, which cannot be opened; try again, and if it stays " +
+		"closed although the key service answers, start the epoch with the reason lost")
 	// ErrNoHook is a restore without a word about the product's own numbers.
 	ErrNoHook = errors.New("keeper: the reason restored needs a hook or NoHook")
 	// ErrRequest is the key of a request that began an epoch for another reason.
@@ -52,10 +54,10 @@ type Epoch struct {
 	Actor  string
 }
 
-// Start begins a new epoch with a new key. actor is who asked, and request is a key of the request: called again with the
-// same one, Start finishes what is missing and makes no second epoch. epochAbove is allowed only with the reason
-// restored, and is an epoch that a device has named, or 0. It also confirms a head that is more than 1,000,000 above the
-// database.
+// Start begins a new epoch with a new key. actor is who asked, and request is a key of the request: called again with
+// the same one, Start finishes what is missing and makes no second epoch. epochAbove is allowed only with the reason
+// restored, and is an epoch that a device has named, or 0. It also confirms a head that is more than 1,000,000 above
+// the database. The highest epoch that the reason restored begins is 4,294,967,295.
 //
 // When Start returns without an error, the head of every name has the new epoch and OnEpoch was called. After an error
 // the epoch may have begun: call Start again with the same request.
@@ -175,9 +177,9 @@ func (k *Keeper) begun(ctx context.Context, request string) (Epoch, error) {
 	return e, err
 }
 
-// next gives the last epoch, the kid of its key and the number of the epoch to begin. That is above every epoch that the
-// database, the heads and this copy know of. Clients take a gap in the numbers only before restored, so for another reason a head
-// above the database is refused.
+// next gives the last epoch, the kid of its key and the number of the epoch to begin. That is above every epoch that
+// the database, the heads and this copy know of. Clients take a gap in the numbers only before restored, so for another
+// reason a head above the database is refused.
 func (k *Keeper) next(ctx context.Context, reason signed.Reason, epochAbove int64) (last int64, kid string, next int64, err error) {
 	// The heads and the memory come before the database, for the reason that WriteHead gives.
 	var head, known int64
@@ -217,7 +219,7 @@ func (k *Keeper) next(ctx context.Context, reason signed.Reason, epochAbove int6
 		}
 		return last, kid, last + 1, nil
 	}
-	if epochAbove >= topmost {
+	if epochAbove >= topmost-1 {
 		return 0, "", 0, ErrNoNumber
 	}
 	top := max(last, known)
@@ -231,11 +233,14 @@ func (k *Keeper) next(ctx context.Context, reason signed.Reason, epochAbove int6
 			next = max(next, epoch)
 		}
 	}
+	if next+1 >= topmost {
+		return 0, "", 0, fmt.Errorf("%w: no epoch is left under %d", ErrNoNumber, int64(topmost))
+	}
 	return last, kid, next + 1, nil
 }
 
-// change is everything that the epoch writes, for one transaction. The statement of the epoch comes first: it breaks the
-// transaction when another epoch began since the last one was read.
+// change is everything that the epoch writes, for one transaction. The statement of the epoch comes first: it breaks
+// the transaction when another epoch began since the last one was read.
 func (k *Keeper) change(n made, reason signed.Reason, actor, request string, hook Hook) []rq.Stmt {
 	out := []rq.Stmt{n.insertEpoch(actor, request)}
 	if reason == signed.Changed {

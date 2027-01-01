@@ -37,7 +37,8 @@ func (r *Reader) ReadState(name string) (rq.Stmt, error) {
 }
 
 // Bump gives the statement that raises seq of a name by one. The product puts it into the same request as its own
-// change, so that a change and its seq cannot part. A request that rq sends twice can raise it by two, which is no harm.
+// change, so that a change and its seq cannot part. A request that rq sends twice can raise it by two, which is no
+// harm.
 func (r *Reader) Bump(name string) (rq.Stmt, error) {
 	if err := r.knows(name); err != nil {
 		return rq.Stmt{}, err
@@ -46,8 +47,8 @@ func (r *Reader) Bump(name string) (rq.Stmt, error) {
 }
 
 // Behind tells whether the database, when it was last looked at, held less than the head of a name in the cache or than
-// what this copy has read before. A database without any state is behind too when one of the two is there. The product then
-// refuses its writes, and the way out is Start with the reason restored.
+// what this copy has read before. A database without any state is behind too when one of the two is there. The product
+// then refuses its writes, and the way out is Start with the reason restored.
 func (r *Reader) Behind() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()

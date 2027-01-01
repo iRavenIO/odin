@@ -35,8 +35,8 @@ type made struct {
 	insertEpoch func(actor, request string) rq.Stmt
 }
 
-// newKey makes a key, seals it and signs the statement of its epoch, which follows the epoch last. old signs too after a
-// planned change.
+// newKey makes a key, seals it and signs the statement of its epoch, which follows the epoch last. old signs too after
+// a planned change.
 func (k *Keeper) newKey(ctx context.Context, s signed.Statement, last int64, old *ecdsa.PrivateKey) (made, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -94,9 +94,10 @@ func (k *Keeper) use(key *opened) {
 	}
 }
 
-// key gives the key kid, or the live key of the database if that is another one. A key is told by its kid and never by its
-// epoch: after a restore a number can come a second time. Without a kid any live key will do. A key is opened once. One that
-// does not open is tried again, not more often than every 10 seconds, because the key service may only have been away.
+// key gives the key kid, or the live key of the database if that is another one. A key is told by its kid and never by
+// its epoch: after a restore a number can come a second time. Without a kid any live key will do. A key is opened once.
+// One that does not open is tried again, not more often than every 10 seconds, because the key service may only have
+// been away.
 func (k *Keeper) key(ctx context.Context, kid string) (*opened, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -107,9 +108,12 @@ func (k *Keeper) key(ctx context.Context, kid string) (*opened, error) {
 	if since := now.Sub(k.tried); !k.tried.IsZero() && since >= 0 && since < pause && (kid == k.triedFor || kid == k.triedKid) {
 		return nil, ErrKeyClosed
 	}
-	key, tried, why := k.unseal(ctx)
+	key, tried, why := k.unseal(ctx, now)
 	if ctx.Err() != nil && why != "" {
 		return nil, ctx.Err()
+	}
+	if why == waiting {
+		return nil, ErrKeyClosed
 	}
 	if why != "" {
 		k.live, k.tried, k.triedFor, k.triedKid = nil, now, kid, tried
@@ -123,8 +127,12 @@ func (k *Keeper) key(ctx context.Context, kid string) (*opened, error) {
 	return key, nil
 }
 
-// unseal opens the key of the live row, or says in a word why it cannot, and gives its kid.
-func (k *Keeper) unseal(ctx context.Context) (*opened, string, logx.Word) {
+// waiting is the word of a key that did not open a moment ago and is not tried again yet.
+const waiting logx.Word = "waiting"
+
+// unseal opens the key of the live row, or says in a word why it cannot, and gives its kid. The key service is not
+// asked again for a key that did not open within the pause, whatever kid the caller names: a head can be false.
+func (k *Keeper) unseal(ctx context.Context, now time.Time) (*opened, string, logx.Word) {
 	var id, kid, sealed string
 	var epoch int64
 	err := k.base.DB.QueryOne(ctx, rq.Weak, k.sql("SELECT id, epoch, kid, sealed_private FROM {p}signing_key WHERE state = 'live'"),
@@ -137,6 +145,9 @@ func (k *Keeper) unseal(ctx context.Context) (*opened, string, logx.Word) {
 	}
 	if k.live != nil && k.live.kid == kid {
 		return k.live, kid, ""
+	}
+	if since := now.Sub(k.tried); !k.tried.IsZero() && since >= 0 && since < pause && kid == k.triedKid {
+		return nil, kid, waiting
 	}
 	raw, err := k.cfg.Sealer.Open(ctx, k.cfg.SealKey, sealed, k.place(id))
 	switch {

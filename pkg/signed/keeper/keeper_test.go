@@ -3,6 +3,7 @@ package keeper
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -85,6 +86,48 @@ func TestSign_ASealerThatRefuses(t *testing.T) {
 	_, err = k.Sign(t.Context(), "thing+jws", Document{Name: "main", IssuedAt: 1, Expires: 2, Body: []byte("{}")}, 1, 0)
 	require.ErrorIs(t, err, ErrKeyClosed)
 	require.False(t, errors.Is(err, sealer.ErrRefused), "the reason is in the log only")
+}
+
+// counting is a sealer that opens nothing and counts how often it was asked.
+type counting struct{ opens int }
+
+func (*counting) Seal(context.Context, string, []byte, string) (string, error) {
+	return "", sealer.ErrRefused
+}
+
+func (c *counting) Open(context.Context, string, string, string) ([]byte, error) {
+	c.opens++
+	return nil, sealer.ErrRefused
+}
+
+// Somebody who can write the cache names another key in the head each time. The key service is still asked once.
+func TestSign_FalseHeadsDoNotAskTheKeyServiceEachTime(t *testing.T) {
+	cfg := whole(t, oneKey(t))
+	clk, asked := testkit.Clock(time.Unix(1_800_000_000, 0)), &counting{}
+	cfg.Clock, cfg.Sealer = clk, asked
+	k, err := Open(t.Context(), cfg)
+	require.NoError(t, err)
+	asked.opens = 0
+	k.tried = time.Time{}
+	sign := func(n int) {
+		head := fmt.Sprintf(`{"epoch":1,"kid":"false-%d","seq":0,"v":1}`, n)
+		require.NoError(t, cfg.Cache.Set(t.Context(), "thing:live:main", head, 0))
+		// A copy that has not read the database yet has nothing to tell a false head by.
+		k.Reader.mu.Lock()
+		k.known = map[string]signed.Head{}
+		k.Reader.mu.Unlock()
+		_, err := k.Sign(t.Context(), "thing+jws", Document{Name: "main", IssuedAt: 1, Expires: 2, Body: []byte("{}")}, 1, 0)
+		require.ErrorIs(t, err, ErrKeyClosed, n)
+	}
+	for n := range 20 {
+		sign(n)
+		clk.Add(pause / 21)
+	}
+	require.Equal(t, 1, asked.opens, "20 false heads within the pause")
+	clk.Add(pause)
+	sign(20)
+	sign(21)
+	require.Equal(t, 2, asked.opens, "and once more after it")
 }
 
 // A caller that left says nothing about the key service.

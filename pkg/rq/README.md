@@ -29,6 +29,7 @@ err = db.QueryOne(ctx, rq.Weak, rq.Stmt{SQL: "SELECT name FROM demo_thing WHERE 
 - A write may be sent more than once, so every statement is written so that a repeat changes nothing.
 - `Weak` is for a read that decides a write, `None` for lists, `Strong` for migrations.
 - No row is `not_found`. A cluster that does not answer is `store_unavailable`.
+- A node that has no leader, or cannot reach it to hand a request on, says so in the place of a statement's error. Such an error tells of the cluster: the request is sent again, and ends as `store_unavailable`. Only an error of the statement itself is an `SQLError`, and its text is never told to a caller.
 
 ## Test
 

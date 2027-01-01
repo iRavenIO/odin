@@ -295,9 +295,26 @@ func (d *DB) once(ctx context.Context, address string, body []byte, limit time.D
 	return a.Results, nil
 }
 
+// ofTheStatement are words of an error that the database gives for the statement itself. They are looked for first: a
+// name of a table in such an error could hold a word of the other list.
+var ofTheStatement = []string{"constraint failed", "syntax error", "no such table", "no such column", "already exists"}
+
+// ofTheCluster are words of an error that tells of the cluster and not of the statement: there is no leader, or the
+// node could not reach it to hand the request on. A node reports that in the place of a statement's error.
+var ofTheCluster = []string{"not leader", "leader not found", "no leader", "leadership lost", "stale read", "not ready",
+	"not open", "dial tcp", "no such host", "server misbehaving", "connection refused", "connection reset", "broken pipe",
+	"i/o timeout", "deadline exceeded", "unexpected eof"}
+
+// refusal reads the error that a node gave for a statement. One that tells of the cluster is tried again, as an
+// answer that never came, and ends as store_unavailable. Every other one is the statement's own.
 func refusal(text string) error {
 	low := strings.ToLower(text)
-	for _, s := range []string{"not leader", "leader not found", "no leader", "leadership lost", "stale read"} {
+	for _, s := range ofTheStatement {
+		if strings.Contains(low, s) {
+			return &SQLError{text}
+		}
+	}
+	for _, s := range ofTheCluster {
 		if strings.Contains(low, s) {
 			return errAgain
 		}

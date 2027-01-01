@@ -15,6 +15,7 @@ import (
 
 	"github.com/iRavenIO/odin/pkg/cache"
 	"github.com/iRavenIO/odin/pkg/clock"
+	"github.com/iRavenIO/odin/pkg/product"
 )
 
 // Form is the number of the entry's form.
@@ -46,13 +47,13 @@ type State struct {
 }
 
 // Products are the products there are, in the order in which they are published.
-var Products = []string{"heimdall", "odin", "huginn", "saga", "muninn", "vor", "yggdrasil", "draupnir"}
+var Products = product.Names(func(p product.Product) bool { return p.Listed })
 
 // Default are the products that are on without a list: those that have a release. The others must be named.
-var Default = slices.DeleteFunc(slices.Clone(Products), func(p string) bool { return p == "vor" })
+var Default = product.Names(func(p product.Product) bool { return p.ByDefault })
 
 // always are on in every installation: without them nobody can sign in and nothing has settings.
-var always = []string{"heimdall", "odin"}
+var always = product.Names(func(p product.Product) bool { return p.Always })
 
 // ParseProducts reads the value of ODIN_PRODUCTS: names separated by commas. Heimdall and Odin need not be named.
 func ParseProducts(value string) ([]string, error) {

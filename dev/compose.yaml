@@ -56,7 +56,7 @@ services:
     environment:
       BAO_ADDR: http://keyservice:8200
       BAO_TOKEN: odin-dev-root
-    volumes: ["./init/keyservice.sh:/init.sh:ro"]
+    volumes: ["./init/keyservice.sh:/init.sh:ro", "./init/keyservice.txt:/keyservice.txt:ro"]
     entrypoint: ["/bin/sh", "/init.sh"]
     restart: "no"
 

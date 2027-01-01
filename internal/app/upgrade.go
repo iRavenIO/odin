@@ -17,6 +17,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/install"
 	"github.com/iRavenIO/odin/pkg/logx"
 	"github.com/iRavenIO/odin/pkg/migrate"
+	products "github.com/iRavenIO/odin/pkg/product"
 )
 
 const objectStore = "odin.resource.object_store."
@@ -62,7 +63,7 @@ func Upgrade(ctx context.Context, step string, oldCopiesChecked bool) error {
 			return nil, false, err
 		}
 		out := map[string]int{}
-		for _, p := range []string{"odin", "huginn", "saga"} {
+		for _, p := range products.Names(func(p products.Product) bool { return p.Judged && p.Traces }) {
 			n, err := migrate.NewTraceStore(a.name, p, a.files, odin.Settings.OpenWith(a.sealer), a.cache).Applied(ctx)
 			if errors.Is(err, migrate.ErrNoTraceStore) {
 				return nil, false, nil

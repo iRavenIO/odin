@@ -2,6 +2,7 @@ package config_test
 
 import (
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,6 +16,8 @@ import (
 	"github.com/iRavenIO/odin/internal/events"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/credential"
+	"github.com/iRavenIO/odin/pkg/install"
+	"github.com/iRavenIO/odin/pkg/product"
 )
 
 // fields are the JSON names a type is written with.
@@ -42,6 +45,27 @@ func TestOpenAPI_BrandAgrees(t *testing.T) {
 		described = append(described, name)
 	}
 	require.ElementsMatch(t, declared, described)
+}
+
+// The names of the products in the description are those of the table.
+func TestOpenAPI_ProductsAgree(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../openapi.yaml")
+	require.NoError(t, err)
+	optional := product.Names(func(p product.Product) bool { return p.Switch != "" })
+	require.ElementsMatch(t, optional, doc.Components.Schemas["Products"].Value.Required)
+	require.ElementsMatch(t, optional, slices.Collect(maps.Keys(doc.Components.Schemas["Products"].Value.Properties)))
+	var on []any
+	for _, name := range install.Products {
+		on = append(on, name)
+	}
+	var found int
+	for _, s := range doc.Components.Schemas {
+		if list, ok := s.Value.Properties["products"]; ok && list.Value.Items != nil && list.Value.Items.Value.Enum != nil {
+			require.Equal(t, on, list.Value.Items.Value.Enum)
+			found++
+		}
+	}
+	require.Equal(t, 1, found)
 }
 
 func TestOpenAPI_RoutesAgree(t *testing.T) {

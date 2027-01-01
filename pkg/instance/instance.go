@@ -5,6 +5,8 @@ package instance
 import (
 	"errors"
 	"regexp"
+
+	"github.com/iRavenIO/odin/pkg/product"
 )
 
 // Dev is the name of a development stack. It keeps the names without an installation in them, so it must never
@@ -26,19 +28,19 @@ var reserved = map[string]string{
 	"INFORMATION_SCHEMA": "ClickHouse's own database",
 	"$SYS":               "the system account of NATS",
 	"$G":                 "the account of NATS for whoever names none",
-	"odin":               "the first word of the keys of Odin in the installation that has no prefix",
-	"heimdall":           "the first word of the keys of Heimdall in the installation that has no prefix",
-	"huginn":             "the first word of the keys of Huginn in the installation that has no prefix",
-	"saga":               "the first word of the keys of Saga in the installation that has no prefix",
-	"muninn":             "the first word of the keys of Muninn in the installation that has no prefix",
-	"vor":                "the first word of the keys of Vör in the installation that has no prefix",
-	"forseti":            "the first word of the keys of Forseti in the installation that has no prefix",
-	"brokkr":             "the first word of the keys of Brokkr in the installation that has no prefix",
 	"rustfsadmin":        "the built-in administrator of RustFS",
 	"minioadmin":         "the built-in administrator of MinIO",
 	"all":                "a word of ClickHouse for every user or role",
 	"any":                "a word of ClickHouse for every user",
 	"none":               "a word of ClickHouse for no user or role",
+}
+
+func init() {
+	for _, p := range product.All() {
+		if !p.Front {
+			reserved[p.Name] = "the first word of the keys of " + p.Title + " in the installation that has no prefix"
+		}
+	}
 }
 
 // Name is the name of an installation. The zero value is no name, and what takes a Name refuses it.

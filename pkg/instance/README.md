@@ -19,7 +19,7 @@ table := name.Database("huginn") + ".usage" // "north_huginn.usage"
 
 ## Depends on
 
-Only the standard library. `pkg/cache`, `pkg/sealer`, `pkg/migrate` and the program of every product use it.
+The standard library and `pkg/product`, whose names are refused. `pkg/cache`, `pkg/sealer`, `pkg/migrate` and the program of every product use it.
 
 ## Rules
 

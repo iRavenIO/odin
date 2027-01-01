@@ -37,7 +37,9 @@ func TestOrigins_OnlyTheListedExactly(t *testing.T) {
 
 	got := crossed(o, "POST", map[string][]string{"Origin": {listed}})
 	require.Equal(t, listed, got.Header().Get("Access-Control-Allow-Origin"))
-	require.Equal(t, "odin-request-id, retry-after, odin-call-id, odin-cache, odin-served-model, odin-served-provider", got.Header().Get("Access-Control-Expose-Headers"))
+	require.Equal(t, "odin-request-id, retry-after, odin-call-id, odin-cache, odin-served-model, odin-served-provider, "+
+		"odin-need, odin-retry, odin-tried, odin-tried-others, odin-left-out, odin-count-estimated, "+
+		"odin-run-ceiling-in-force, odin-run-ceiling-left, odin-run-calls-left", got.Header().Get("Access-Control-Expose-Headers"))
 	require.Equal(t, "Origin", got.Header().Get("Vary"), "a fault can be read and is not mixed up")
 	require.Empty(t, got.Header().Get("Access-Control-Allow-Credentials"))
 
@@ -117,13 +119,16 @@ func TestOrigins_PreflightHeaders(t *testing.T) {
 	for _, name := range []string{"authorization", "content-type", "idempotency-key", "odin-user", "odin-policy",
 		"odin-model", "odin-provider", "odin-no-fallback", "odin-cache", "odin-trace", "odin-trace-id",
 		"odin-parent-id", "odin-session-id", "odin-prompt", "x-client-request-id", "user-agent", "odin-tag-team", "x-stainless-os",
-		"anthropic-version", "openai-organization"} {
+		"anthropic-version", "openai-organization", "odin-need", "traceparent"} {
 		require.Equal(t, name, allowed(name))
 	}
 	// A key of a provider, what an entry says of the caller's network, and names that only look like allowed ones.
 	for _, name := range []string{"x-api-key", "api-key", "x-goog-api-key", "cookie", "forwarded", "x-forwarded-for",
 		"x-forwarded-host", "x-forwarded-proto", "x-real-ip", "odin-request-id", "odin-unknown", "xanthropic-version",
-		"x-openai-key", "x-user-agent", "*"} {
+		"x-openai-key", "x-user-agent", "*",
+		// A page sets no bound of a run, and sends none of what it may only read.
+		"odin-run-ceiling", "odin-run-calls", "odin-retry", "odin-tried", "odin-tried-others", "odin-left-out", "odin-count-estimated",
+		"odin-run-ceiling-in-force", "odin-run-ceiling-left", "odin-run-calls-left", "tracestate", "xtraceparent"} {
 		got := ask("authorization," + name)
 		require.Equal(t, "authorization", got.Header().Get("Access-Control-Allow-Headers"), name)
 		require.Equal(t, listed, got.Header().Get("Access-Control-Allow-Origin"), name)

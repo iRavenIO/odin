@@ -76,7 +76,7 @@ func accounts(t *testing.T, room int64, names ...string) map[string]string {
 
 // The bounds of a small installation fit into the room of one, and those of a full one do not.
 func TestSmallInstallation_FitsItsRoom(t *testing.T) {
-	const room = 1783627776
+	const room = 1800404992
 	ctx := t.Context()
 	open := func(url string) (*queue.Conn, jetstream.JetStream) {
 		q, err := queue.Open(url, ids.New("tnt"))

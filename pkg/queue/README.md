@@ -49,6 +49,7 @@ The streams of commands, and the products whose events `EVENTS` takes, come from
 | `VOR` | 7 days | when acknowledged | 64 MiB | 16 MiB | the number of a block to index, about 250 bytes each |
 | `SLEIPNIR` | 1 hour | when acknowledged | 16 MiB | 4 MiB | the id of a run that waits, about 250 bytes |
 | `BIFROST` | 7 days | when acknowledged | 256 MiB | 64 MiB | one command for Bifröst, about 1 KB |
+| `DAGR` | 24 hours | when acknowledged | 64 MiB | 16 MiB | a pointer to one delivery for Dagr, about 250 bytes |
 
 The reckoning:
 
@@ -59,19 +60,20 @@ The reckoning:
 - `MAIL` takes 64,000 mails in an hour, `WEBHOOK` 250,000 deliveries that wait.
 - `BIFROST` has the bounds of `WEBHOOK`: 256 MiB is about 250,000 commands that wait, 64 MiB about 62,000. Bifröst's events are in `EVENTS`.
 - `SLEIPNIR` holds the ids of runs that wait for a worker. Workers also look for such runs every 10 seconds, so an hour is enough, and a full stream loses nothing: 16 MiB is about 65,000 of them, 4 MiB about 16,000.
+- `DAGR` carries a pointer to the object that holds a delivery and never its bytes: 64 MiB is about 260,000 of them, 16 MiB about 65,000. A delivery that waits longer than a day is lost.
 - `VOR` carries pointers and never records: 64 MiB is about 260,000 of them, 16 MiB about 65,000.
-- The sum is 6.6 GiB. `RoomNeeded` gives it with the locks: 7,131,365,376 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
+- The sum is 6.7 GiB. `RoomNeeded` gives it with the locks: 7,198,474,240 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
 
-The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,783,627,776 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own, except those that a newer version has set.
+The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,800,404,992 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own, except those that a newer version has set.
 
-`TRACE` is Saga's, `VOR` is Vör's, `SLEIPNIR` is Sleipnir's and `BIFROST` is Bifröst's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all but `SLEIPNIR` and `BIFROST`, which wait for their product to be named. It never removes one. Bifröst is no product of `ODIN_PRODUCTS`: its own `migrate` names it, so only an installation that runs Bifröst has the stream.
+`TRACE` is Saga's, `VOR` is Vör's, `SLEIPNIR` is Sleipnir's, `BIFROST` is Bifröst's and `DAGR` is Dagr's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all but `SLEIPNIR`, `BIFROST` and `DAGR`, which wait for their product to be named. It never removes one. Bifröst is no product of `ODIN_PRODUCTS`: its own `migrate` names it, so only an installation that runs Bifröst has the stream.
 
 Before an installation takes this version:
 
-- Without `ODIN_PRODUCTS`, `odin migrate` makes every stream but `SLEIPNIR` and `BIFROST`, so `VOR` too. An account whose `max_file` is the sum of the version before, 6,779,043,840 bytes (small: 1,695,547,392), has no room for it: `migrate` stops with "too little storage for the stream VOR" and does not reach the files of the trace store. Raise `max_file` to the new sum first, or name the products in `ODIN_PRODUCTS`.
+- Without `ODIN_PRODUCTS`, `odin migrate` makes every stream but `SLEIPNIR`, `BIFROST` and `DAGR`, so `VOR` too. An account whose `max_file` is the sum of the version before, 6,779,043,840 bytes (small: 1,695,547,392), has no room for it: `migrate` stops with "too little storage for the stream VOR" and does not reach the files of the trace store. Raise `max_file` to the new sum first, or name the products in `ODIN_PRODUCTS`.
 - A product built with release 0.6.2 or an older one sets the subjects of a stream to those it knows. Its `migrate` takes `odin.vor.>` out of `EVENTS` again, and publishing there then fails. Every product of an installation must have a newer version before Vör publishes.
 
-An installation that names Sleipnir in `ODIN_PRODUCTS` needs 16,777,216 bytes more than one without it (small: 4,194,304). One that runs Bifröst needs 268,435,456 bytes more (small: 67,108,864). The sum above holds both.
+An installation that names Sleipnir in `ODIN_PRODUCTS` needs 16,777,216 bytes more than one without it (small: 4,194,304). One that runs Bifröst needs 268,435,456 bytes more (small: 67,108,864), and one that names Dagr 67,108,864 (small: 16,777,216). The sum above holds all three.
 
 The same holds for `odin.forseti.>`, `odin.brokkr.>`, `odin.sleipnir.>`, `odin.bifrost.>`, `odin.gleipnir.>`, `odin.dagr.>` and `odin.mimir.>`: every product of an installation must have a version that knows the subject before Forseti, Brokkr, Sleipnir, Bifröst, Gleipnir, Dagr or Mímir publishes. Mímir's subjects are `odin.mimir.code.learnt`, `odin.mimir.code.behind` and `odin.mimir.code.verdict`; they carry ids and commits only. Dagr reads `odin.sleipnir.>` and `odin.gleipnir.>` to learn that a run ended.
 

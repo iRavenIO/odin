@@ -61,5 +61,6 @@ func TestStreams_AChangedSettingNeedsANewForm(t *testing.T) {
 		"VOR: 168h0m0s, twice within 2m0s, 67108864 or 16777216 bytes, DiscardNew, WorkQueue",
 		"BIFROST: 168h0m0s, twice within 2m0s, 268435456 or 67108864 bytes, DiscardNew, WorkQueue",
 		"SLEIPNIR: 1h0m0s, twice within 2m0s, 16777216 or 4194304 bytes, DiscardNew, WorkQueue",
+		"DAGR: 24h0m0s, twice within 2m0s, 67108864 or 16777216 bytes, DiscardNew, WorkQueue",
 	}, got)
 }

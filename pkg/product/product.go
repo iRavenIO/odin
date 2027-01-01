@@ -109,12 +109,14 @@ var all = []Product{
 	{Name: "gleipnir", Title: "Gleipnir", Listed: true,
 		Services: []string{"api", "follow"},
 		Roles:    []Role{both("gleipnir", false)}},
-	// The service that answers requests seals what a schedule does, and the one that fires opens it and never seals.
+	// The service that answers requests seals what a schedule does, and the one that fires opens it and never seals. The
+	// secret of a hook is sealed by the first and opened only by the second. The door that takes deliveries has no role.
 	{Name: "dagr", Title: "Dagr", Listed: true, Switch: "odin.dagr.enabled",
 		Services: []string{"api", "tick"},
+		Streams:  []Stream{{Name: "DAGR", Subject: "odin.cmd.dagr.>", Kept: day, Bytes: 64 << 20, SmallBytes: 16 << 20, Named: true}},
 		Roles: []Role{
-			{Name: "dagr-api", Seals: []string{"what"}, Opens: []string{"what"}},
-			{Name: "dagr-tick", Opens: []string{"what"}},
+			{Name: "dagr-api", Seals: []string{"what", "hooks"}, Opens: []string{"what"}},
+			{Name: "dagr-tick", Opens: []string{"what", "hooks"}},
 		}},
 	// The service of Mímir that answers holds no key. The one that takes what is handed in signs a verdict on a change.
 	{Name: "mimir", Title: "Mímir", Switch: "odin.mimir.enabled",

@@ -62,7 +62,8 @@ func TestStreamsOf_LeavesOutWhatOnlyAnOffProductReads(t *testing.T) {
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "VOR"}, names("vor"))
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "SLEIPNIR"}, names("sleipnir"))
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "BIFROST"}, names("bifrost"))
-	require.Len(t, Streams, 7)
+	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "DAGR"}, names("dagr"))
+	require.Len(t, Streams, 8)
 }
 
 // A change here changes a stream of an installation in its next upgrade.
@@ -79,9 +80,10 @@ func TestStreams_TheSettingsOfEach(t *testing.T) {
 			Product: "sleipnir", Named: true},
 		{Name: "BIFROST", Subjects: []string{"odin.cmd.bifrost.>"}, Kept: 7 * day, MaxBytes: 256 << 20, Commands: true,
 			Product: "bifrost", Named: true},
+		{Name: "DAGR", Subjects: []string{"odin.cmd.dagr.>"}, Kept: day, MaxBytes: 64 << 20, Commands: true, Product: "dagr", Named: true},
 	}, Streams)
 	require.Equal(t, map[string]int64{"EVENTS": 1 << 30, "MAIL": 16 << 20, "TRACE": 512 << 20, "WEBHOOK": 64 << 20, "VOR": 16 << 20, "SLEIPNIR": 4 << 20,
-		"BIFROST": 64 << 20},
+		"BIFROST": 64 << 20, "DAGR": 16 << 20},
 		smallBytes)
 }
 
@@ -98,8 +100,8 @@ func TestStreams_AProductComesInByOneEntry(t *testing.T) {
 func TestSized_RoomTheChartsReserve(t *testing.T) {
 	small, err := Sized("small")
 	require.NoError(t, err)
-	require.EqualValues(t, 1783627776, roomOf(small))
-	require.EqualValues(t, 7131365376, RoomNeeded())
+	require.EqualValues(t, 1800404992, roomOf(small))
+	require.EqualValues(t, 7198474240, RoomNeeded())
 	for i, s := range small {
 		full := Streams[i]
 		require.Positive(t, s.MaxBytes, s.Name)

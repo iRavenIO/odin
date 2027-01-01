@@ -283,13 +283,10 @@ func (s *Service) changed(def domain.Def, by queue.Actor, change Change) (queue.
 	return s.Store.Event(Changed, by, announced(change))
 }
 
-// send lets the events of a change go and sends what waits. It comes after the change is in the cache, where the other
-// services read it when they get the event.
+// send lets the events of a change go and sends them, with a few that waited. It comes after the change is in the
+// cache, where the other services read it when they get the event.
 func (s *Service) send(ctx context.Context, events []queue.Message) error {
-	if err := s.Store.Release(ctx, events); err != nil {
-		return err
-	}
-	return outbox.Flush(ctx, s.Store, s.Queue)
+	return outbox.After(ctx, s.Store, s.Queue, events)
 }
 
 // tell is send for a caller that is not told of a queue that is away: the change stands, and its events wait in the

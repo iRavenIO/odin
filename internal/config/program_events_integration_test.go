@@ -121,6 +121,7 @@ func TestProgram_EventsAreRecordedAndRead(t *testing.T) {
 	_, metrics := get("http://"+internal+"/metrics", "")
 	require.Contains(t, metrics, "odin_trace_store_ready 1")
 	require.Contains(t, metrics, "odin_events_malformed_total ")
+	require.Contains(t, metrics, "odin_events_waiting ")
 
 	stop()
 	require.NoError(t, ended)

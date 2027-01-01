@@ -164,7 +164,7 @@ func (h *Hooks) changed(ctx context.Context, id string) (queue.Message, error) {
 
 // tell sends the events that were written with a change. They wait in the database while the queue is away.
 func (h *Hooks) tell(ctx context.Context, id string) {
-	if err := outbox.Flush(ctx, h.Store, h.Queue); err != nil {
+	if err := outbox.After(ctx, h.Store, h.Queue, nil); err != nil {
 		logx.Event(ctx, "events.waiting", logx.ID(id), logx.ErrorKind("queue"))
 	}
 }

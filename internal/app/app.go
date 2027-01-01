@@ -419,6 +419,8 @@ func (a *app) record(metrics *httpx.Metrics) (*authz.Router, []func(context.Cont
 	metrics.Gauge("odin_events_malformed_total", func() float64 { return float64(svc.Malformed()) })
 	hooks := &events.Hooks{Store: &store.Store{DB: a.db, Tenant: a.tenant, Clock: clock.System{}}, Queue: a.queue,
 		Cache: a.cache, Sealer: a.sealer, Settings: odin.Settings, Clock: clock.System{}}
+	waiting := &outbox.Keeper{}
+	metrics.Gauge("odin_events_waiting", waiting.Waiting)
 	for n, name := range []string{"odin_webhook_delivered_total", "odin_webhook_failed_total", "odin_webhook_dropped_total"} {
 		metrics.Gauge(name, func() float64 {
 			delivered, failed, dropped := hooks.Counts()
@@ -446,7 +448,7 @@ func (a *app) record(metrics *httpx.Metrics) (*authz.Router, []func(context.Cont
 			return hooks.Deliver(ctx, a.queue, events.WorkStream, events.DeliverConsumer)
 		},
 		func(ctx context.Context) error { hooks.KeepDisabling(ctx); return nil },
-		func(ctx context.Context) error { outbox.Keep(ctx, hooks.Store, a.queue); return nil },
+		func(ctx context.Context) error { waiting.Keep(ctx, hooks.Store, a.queue); return nil },
 		func(ctx context.Context) error {
 			return alerts.Run(ctx, a.queue, events.AlertConsumer, events.AlertSubjects, odin.Settings.Ready)
 		},

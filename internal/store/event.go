@@ -60,6 +60,19 @@ func (s *Store) Release(ctx context.Context, events []queue.Message) error {
 	return err
 }
 
+// Waiting is how many events are in the table: those that may be sent and those that are held.
+func (s *Store) Waiting(ctx context.Context) (int64, error) {
+	rows, err := s.DB.Query(ctx, rq.Weak, rq.Stmt{SQL: "SELECT COUNT(*) FROM odin_event_out WHERE tenant_id = ?", Args: []any{s.Tenant}})
+	if err != nil {
+		return 0, err
+	}
+	var n int64
+	if rows.Next() {
+		err = rows.Scan(&n)
+	}
+	return n, err
+}
+
 // Unsent are the first events that the queue has not taken, in the order of the changes, up to one that is held.
 func (s *Store) Unsent(ctx context.Context, most int) ([]queue.Message, error) {
 	rows, err := s.DB.Query(ctx, rq.Weak, rq.Stmt{SQL: "SELECT message FROM odin_event_out AS e WHERE tenant_id = ? AND NOT EXISTS " +

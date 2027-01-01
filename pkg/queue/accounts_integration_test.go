@@ -72,7 +72,7 @@ func accounts(t *testing.T, room int64, names ...string) map[string]string {
 
 // The bounds of a small installation fit into the room of one, and those of a full one do not.
 func TestSmallInstallation_FitsItsRoom(t *testing.T) {
-	const room = 1712324608
+	const room = 1716518912
 	ctx := t.Context()
 	open := func(url string) (*queue.Conn, jetstream.JetStream) {
 		q, err := queue.Open(url, ids.New("tnt"))
@@ -111,6 +111,20 @@ func TestSmallInstallation_FitsItsRoom(t *testing.T) {
 	t.Setenv(queue.SizeVariable, "small")
 	require.NoError(t, q.EnsureStreams(ctx, install.Products...))
 	bounds(js, small)
+}
+
+// An account that was sized before Sleipnir came holds the streams of an installation without a list, and there is no new
+// one among them.
+func TestStreamThatWaitsForItsName_NeedsNoRoomBefore(t *testing.T) {
+	const room = 1712324608
+	t.Setenv(queue.SizeVariable, "small")
+	url, ctx := accounts(t, room, "north")["north"], t.Context()
+	q, err := queue.Open(url, ids.New("tnt"))
+	require.NoError(t, err)
+	t.Cleanup(q.Close)
+	require.NoError(t, q.EnsureStreams(ctx))
+	require.NoError(t, q.EnsureStreams(ctx), "a second migration")
+	require.ErrorContains(t, q.EnsureStreams(ctx, install.Products...), "SLEIPNIR")
 }
 
 // Two installations on one server: the credentials in the address choose the account, and nothing else is needed.

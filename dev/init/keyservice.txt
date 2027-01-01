@@ -89,6 +89,7 @@ may sleipnir-api decrypt odin-sleipnir-settings
 token sleipnir-api
 role sleipnir-work
 may sleipnir-work encrypt odin-sleipnir-runs
+may sleipnir-work encrypt odin-sleipnir-credentials
 may sleipnir-work decrypt odin-sleipnir-runs
 may sleipnir-work decrypt odin-sleipnir-credentials
 may sleipnir-work decrypt odin-sleipnir-settings

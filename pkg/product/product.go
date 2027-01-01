@@ -92,13 +92,13 @@ var all = []Product{
 	{Name: "brokkr", Title: "Brokkr", Switch: "odin.brokkr.enabled",
 		Roles: []Role{both("brokkr-sign", false, "signing"), both("brokkr-library", false, "bundles")}},
 	// The service that answers requests writes the log of a run and reads it. The one that works on runs does so too, and
-	// alone opens the credential of a run.
+	// alone opens the credential of a run. It renews it too, and so seals the new one.
 	{Name: "sleipnir", Title: "Sleipnir", Listed: true,
 		Services: []string{"api", "work"},
 		Streams:  []Stream{{Name: "SLEIPNIR", Subject: "odin.cmd.sleipnir.>", Kept: time.Hour, Bytes: 16 << 20, SmallBytes: 4 << 20, Named: true}},
 		Roles: []Role{
 			{Name: "sleipnir-api", Seals: []string{"runs", "credentials"}, Opens: []string{"runs"}},
-			{Name: "sleipnir-work", Seals: []string{"runs"}, Opens: []string{"runs", "credentials"}},
+			{Name: "sleipnir-work", Seals: []string{"runs", "credentials"}, Opens: []string{"runs", "credentials"}},
 		}},
 	{Name: "yggdrasil", Title: "Yggdrasil", Front: true, Listed: true, ByDefault: true},
 	{Name: "draupnir", Title: "Draupnir", Front: true, Listed: true, ByDefault: true},

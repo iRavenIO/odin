@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -246,8 +247,55 @@ func TestOutbox_KeepSendsWhatIsLeft(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, s.Release(t.Context(), []queue.Message{a}))
 	ctx, stop := context.WithCancel(t.Context())
-	outbox.Keep(ctx, s, &sender{each: func(m queue.Message) error { defer stop(); return q.Send(ctx, m) }})
+	(&outbox.Keeper{}).Keep(ctx, s, &sender{each: func(m queue.Message) error { defer stop(); return q.Send(ctx, m) }})
 	require.Len(t, q.Sent(""), 1)
+}
+
+// After a long outage many events wait. A request sends a few, the pass sends the rest, and the order stays.
+func TestOutbox_ARequestSendsAFewOfManyThatWait(t *testing.T) {
+	s, q := migrated(t, serve(t))
+	ctx := t.Context()
+	var all []queue.Message
+	for i := range 1000 {
+		all = append(all, event(t, s, strconv.Itoa(i)))
+	}
+	_, err := s.Put(ctx, "odin.a", "1", "usr_a", 0, all...)
+	require.NoError(t, err)
+	require.NoError(t, s.Release(ctx, all))
+
+	keeper := &outbox.Keeper{}
+	stopped, stop := context.WithCancel(ctx)
+	keeper.Keep(stopped, s, &sender{each: func(queue.Message) error { stop(); return errors.New("away") }})
+	require.EqualValues(t, 1000, keeper.Waiting())
+	require.Empty(t, q.Sent(""))
+
+	require.NoError(t, outbox.After(ctx, s, q, nil))
+	require.Len(t, q.Sent(""), 10, "a request without an event of its own sends a few")
+
+	own := event(t, s, "own")
+	_, err = s.Put(ctx, "odin.a", "2", "usr_a", 1, own)
+	require.NoError(t, err)
+	all = append(all, own)
+	require.NoError(t, outbox.After(ctx, s, q, []queue.Message{own}))
+	require.Len(t, q.Sent(""), 21, "and one with an event sends one more")
+	n, err := s.Waiting(ctx)
+	require.NoError(t, err)
+	require.EqualValues(t, 980, n)
+
+	passing, done := context.WithCancel(ctx)
+	ended := make(chan struct{})
+	go func() { defer close(ended); keeper.Keep(passing, s, q) }()
+	require.Eventually(t, func() bool { return keeper.Waiting() == 0 }, 30*time.Second, 10*time.Millisecond)
+	done()
+	<-ended
+	sent := q.Sent("")
+	require.Len(t, sent, len(all))
+	for i, m := range all {
+		require.Equal(t, m.ID, sent[i].Message.ID, "in the order of the changes")
+	}
+	n, err = s.Waiting(ctx)
+	require.NoError(t, err)
+	require.Zero(t, n, "the gauge is at zero when none waits")
 }
 
 // A service that gets the event reads the entry in the cache at once, so the event must not overtake the entry.

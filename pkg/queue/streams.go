@@ -27,6 +27,8 @@ type Stream struct {
 	Commands bool
 	// Product is the one product that reads the stream; empty is a stream every installation has.
 	Product string
+	// Named is a stream that is made only for an installation that names its product.
+	Named bool
 	// form is another form than streamsForm, for the tests.
 	form int
 }
@@ -49,7 +51,7 @@ func streams(products []product.Product) ([]Stream, map[string]int64) {
 			events.Subjects = append(events.Subjects, "odin."+p.Name+".>")
 		}
 		for _, s := range p.Streams {
-			one := Stream{Name: s.Name, Subjects: []string{s.Subject}, Kept: s.Kept, MaxBytes: s.Bytes, Commands: true, Product: p.Name}
+			one := Stream{Name: s.Name, Subjects: []string{s.Subject}, Kept: s.Kept, MaxBytes: s.Bytes, Commands: true, Product: p.Name, Named: s.Named}
 			if s.Everywhere {
 				one.Product = ""
 			}
@@ -110,8 +112,7 @@ func roomOf(streams []Stream) int64 {
 
 // EnsureStreams makes the streams that are absent and brings the others to their settings. With the names of
 // products it leaves out the streams that only another product reads, and never removes one; without a name it makes
-// all. Each is kept in three
-// copies; a server that says it is not part of a cluster can keep one only, and gets one. A cluster that is too
+// all but those that wait for the name of their product. Each is kept in three copies; a server that says it is not part of a cluster can keep one only, and gets one. A cluster that is too
 // small, or not whole yet, is an error: a stream made with fewer copies would stay so. The copies of a stream that
 // is there are not changed.
 //
@@ -131,10 +132,10 @@ func (c *Conn) EnsureStreams(ctx context.Context, products ...string) error {
 }
 
 func streamsOf(all []Stream, products []string) []Stream {
-	if len(products) == 0 {
-		return all
-	}
 	return slices.DeleteFunc(slices.Clone(all), func(s Stream) bool {
+		if len(products) == 0 {
+			return s.Named
+		}
 		return s.Product != "" && !slices.Contains(products, s.Product)
 	})
 }

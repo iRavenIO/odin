@@ -47,6 +47,7 @@ The streams of commands, and the products whose events `EVENTS` takes, come from
 | `TRACE` | 24 hours | when acknowledged | 2 GiB | 512 MiB | one span, up to 1 MiB |
 | `WEBHOOK` | 5 days | when acknowledged | 256 MiB | 64 MiB | one delivery, about 1 KB |
 | `VOR` | 7 days | when acknowledged | 64 MiB | 16 MiB | the number of a block to index, about 250 bytes each |
+| `SLEIPNIR` | 1 hour | when acknowledged | 16 MiB | 4 MiB | the id of a run that waits, about 250 bytes |
 
 The reckoning:
 
@@ -55,19 +56,22 @@ The reckoning:
 - So are Brokkr's: one for each entry made or changed, one for each version offered, checked, made current, withdrawn or blocked, one for each change of the signing key, and alerts. Brokkr has no stream of commands.
 - `TRACE` holds only what Saga has not yet taken. 2 GiB is 2,000 spans of the largest size, or 100,000 of 20 KB.
 - `MAIL` takes 64,000 mails in an hour, `WEBHOOK` 250,000 deliveries that wait.
+- `SLEIPNIR` holds the ids of runs that wait for a worker. Workers also look for such runs every 10 seconds, so an hour is enough, and a full stream loses nothing: 16 MiB is about 65,000 of them, 4 MiB about 16,000.
 - `VOR` carries pointers and never records: 64 MiB is about 260,000 of them, 16 MiB about 65,000.
-- The sum is 6.4 GiB. `RoomNeeded` gives it with the locks: 6,846,152,704 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
+- The sum is 6.4 GiB. `RoomNeeded` gives it with the locks: 6,862,929,920 bytes. Where installations share a server, the account of each has at least this `max_file`, for each copy. On a server alone that is one copy: such a server first counts three and says that it has no storage, and `EnsureStreams` then asks for one. A server reserves a stream's bound when the stream is made. A server with less room than the sum refuses to make the stream that no longer fits ("insufficient storage resources"), and `migrate` fails. By default a NATS server takes three quarters of the free disk, so a volume of 10 GiB holds all. In a cluster of three, each server holds a copy of each stream and needs the same.
 
-The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,712,324,608 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own, except those that a newer version has set.
+The boot setting `ODIN_QUEUE_SIZE=small` gives every stream the bound of the column "Small", 1,716,518,912 bytes in all with the locks. It is for a server with little disk: `EVENTS` then holds about 72,000 messages a day. Every product of an installation must have the same setting, because each `migrate` brings the streams to its own, except those that a newer version has set.
 
-`TRACE` is Saga's and `VOR` is Vör's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all. It never removes one.
+`TRACE` is Saga's, `VOR` is Vör's and `SLEIPNIR` is Sleipnir's. `EnsureStreams` with the names of products leaves out a stream that only another product reads; without a name it makes all but `SLEIPNIR`, which waits for its product to be named. It never removes one.
 
 Before an installation takes this version:
 
-- Without `ODIN_PRODUCTS`, `odin migrate` makes every stream, `VOR` too. An account whose `max_file` is the sum of the version before, 6,779,043,840 bytes (small: 1,695,547,392), has no room for it: `migrate` stops with "too little storage for the stream VOR" and does not reach the files of the trace store. Raise `max_file` to the new sum first, or name the products in `ODIN_PRODUCTS`.
+- Without `ODIN_PRODUCTS`, `odin migrate` makes every stream but `SLEIPNIR`, so `VOR` too. An account whose `max_file` is the sum of the version before, 6,779,043,840 bytes (small: 1,695,547,392), has no room for it: `migrate` stops with "too little storage for the stream VOR" and does not reach the files of the trace store. Raise `max_file` to the new sum first, or name the products in `ODIN_PRODUCTS`.
 - A product built with release 0.6.2 or an older one sets the subjects of a stream to those it knows. Its `migrate` takes `odin.vor.>` out of `EVENTS` again, and publishing there then fails. Every product of an installation must have a newer version before Vör publishes.
 
-The same holds for `odin.forseti.>` and `odin.brokkr.>`: every product of an installation must have a version newer than release 0.6.2 before Forseti or Brokkr publishes.
+An installation that names Sleipnir in `ODIN_PRODUCTS` needs the sum above, 16,777,216 bytes more than before (small: 4,194,304).
+
+The same holds for `odin.forseti.>`, `odin.brokkr.>` and `odin.sleipnir.>`: every product of an installation must have a version newer than release 0.6.2 before Forseti, Brokkr or Sleipnir publishes.
 
 From the release after 0.6.2 on, `EnsureStreams` leaves a subject of a stream that it does not know, because a newer product added it. So a subject that no product uses any more has to be removed by hand. One case loses such a subject: a `migrate` that dies while it makes a stream anew. Publishing there then fails until the `migrate` of the newer product runs again.
 

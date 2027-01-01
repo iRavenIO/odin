@@ -57,7 +57,7 @@ type boot struct {
 	name                                       instance.Name
 	// products are those that are on.
 	products []string
-	// named are the products of ODIN_PRODUCTS. Without the list it is empty, and migrate makes every stream.
+	// named are the products of ODIN_PRODUCTS. Without the list it is empty, and migrate makes what EnsureStreams makes without names.
 	named []string
 }
 

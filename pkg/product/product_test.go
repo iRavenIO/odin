@@ -73,14 +73,15 @@ func TestTable_EachEntryIsWhole(t *testing.T) {
 			require.Positive(t, s.Kept, s.Name)
 			require.Positive(t, s.SmallBytes, s.Name)
 			require.Less(t, s.SmallBytes, s.Bytes, s.Name)
+			require.False(t, s.Everywhere && s.Named, s.Name)
 			require.True(t, s.Everywhere || strings.HasPrefix(s.Subject, "odin.cmd."+p.Name+"."), s.Subject)
 		}
 	}
 }
 
-// The products of release 0.7 and what each list held when it was written by hand. An entry changes only what is its own.
-func TestNames_AreThoseOfTheListsByHand(t *testing.T) {
-	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "vor", "yggdrasil", "draupnir"},
+// An installation without a list has the same products with each new entry, until the product has a release.
+func TestNames_WhatEachListHolds(t *testing.T) {
+	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "vor", "sleipnir", "yggdrasil", "draupnir"},
 		Names(func(p Product) bool { return p.Listed }))
 	require.Equal(t, []string{"heimdall", "odin", "huginn", "saga", "muninn", "yggdrasil", "draupnir"},
 		Names(func(p Product) bool { return p.ByDefault }))

@@ -22,7 +22,7 @@ This builds the program, runs `odin migrate` and `odin events` against the devel
 
 - A service does not start when the tables are behind the program.
 - `migrate` applies the trace store's files when a trace store is set. The events service applies them too, because the store can be chosen later.
-- `migrate` makes the streams of the products that `ODIN_PRODUCTS` names. Without that setting it makes every stream.
+- `migrate` makes the streams of the products that `ODIN_PRODUCTS` names. Without that setting it makes every stream but those that wait for the name of their product, which is Sleipnir's.
 - `migrate` prints each stream of the queue that keeps its old form because messages wait in it.
 - A trace store that is down does not make the events service unready. The events wait in the queue. One that answers and lacks the files does make it unready.
 - `/metrics` and `/readyz` are on the internal port only.

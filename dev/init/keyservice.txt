@@ -16,6 +16,9 @@ key odin-forseti-signing
 key odin-brokkr-settings
 key odin-brokkr-signing
 key odin-brokkr-bundles
+key odin-sleipnir-settings
+key odin-sleipnir-runs
+key odin-sleipnir-credentials
 key odin-mail-address
 key odin-signed-test
 role heimdall
@@ -37,6 +40,7 @@ may odin encrypt odin-muninn-settings
 may odin encrypt odin-vor-settings
 may odin encrypt odin-forseti-settings
 may odin encrypt odin-brokkr-settings
+may odin encrypt odin-sleipnir-settings
 role huginn
 may huginn encrypt odin-huginn-providers
 may huginn decrypt odin-huginn-providers
@@ -77,3 +81,15 @@ may brokkr-library encrypt odin-brokkr-bundles
 may brokkr-library decrypt odin-brokkr-bundles
 may brokkr-library decrypt odin-brokkr-settings
 token brokkr-library
+role sleipnir-api
+may sleipnir-api encrypt odin-sleipnir-runs
+may sleipnir-api encrypt odin-sleipnir-credentials
+may sleipnir-api decrypt odin-sleipnir-runs
+may sleipnir-api decrypt odin-sleipnir-settings
+token sleipnir-api
+role sleipnir-work
+may sleipnir-work encrypt odin-sleipnir-runs
+may sleipnir-work decrypt odin-sleipnir-runs
+may sleipnir-work decrypt odin-sleipnir-credentials
+may sleipnir-work decrypt odin-sleipnir-settings
+token sleipnir-work

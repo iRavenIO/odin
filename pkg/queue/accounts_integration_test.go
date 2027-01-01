@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/iRavenIO/odin/pkg/ids"
+	"github.com/iRavenIO/odin/pkg/install"
 	"github.com/iRavenIO/odin/pkg/queue"
 )
 
@@ -87,8 +88,8 @@ func TestSmallInstallation_FitsItsRoom(t *testing.T) {
 	urls := accounts(t, room, "north", "south")
 	t.Setenv(queue.SizeVariable, "small")
 	north, js := open(urls["north"])
-	require.NoError(t, north.EnsureStreams(ctx))
-	require.NoError(t, north.EnsureStreams(ctx), "a second migration")
+	require.NoError(t, north.EnsureStreams(ctx, install.Products...))
+	require.NoError(t, north.EnsureStreams(ctx, install.Products...), "a second migration")
 	small, err := queue.Sized("small")
 	require.NoError(t, err)
 	bounds := func(js jetstream.JetStream, want []queue.Stream) {
@@ -102,13 +103,13 @@ func TestSmallInstallation_FitsItsRoom(t *testing.T) {
 	bounds(js, small)
 	t.Setenv(queue.SizeVariable, "full")
 	south, _ := open(urls["south"])
-	require.Error(t, south.EnsureStreams(ctx))
+	require.Error(t, south.EnsureStreams(ctx, install.Products...))
 
 	// An installation that is there becomes small.
 	q, js := open(accounts(t, queue.RoomNeeded(), "west")["west"])
-	require.NoError(t, q.EnsureStreams(ctx))
+	require.NoError(t, q.EnsureStreams(ctx, install.Products...))
 	t.Setenv(queue.SizeVariable, "small")
-	require.NoError(t, q.EnsureStreams(ctx))
+	require.NoError(t, q.EnsureStreams(ctx, install.Products...))
 	bounds(js, small)
 }
 
@@ -130,8 +131,8 @@ func TestTwoInstallations_OneServer(t *testing.T) {
 	}
 	north, northJS, _ := open("north")
 	south, southJS, southNC := open("south")
-	require.NoError(t, north.EnsureStreams(ctx), "an account of RoomNeeded holds them all")
-	require.NoError(t, south.EnsureStreams(ctx))
+	require.NoError(t, north.EnsureStreams(ctx, install.Products...), "an account of RoomNeeded holds them all")
+	require.NoError(t, south.EnsureStreams(ctx, install.Products...))
 	// The account is full now, but for the locks. A stream that has other settings is still brought back to its own.
 	events, err := northJS.Stream(ctx, "EVENTS")
 	require.NoError(t, err)
@@ -141,7 +142,7 @@ func TestTwoInstallations_OneServer(t *testing.T) {
 	other.MaxAge = time.Hour
 	_, err = northJS.UpdateStream(ctx, other)
 	require.NoError(t, err)
-	require.NoError(t, north.EnsureStreams(ctx), "there is room for one copy of the locks")
+	require.NoError(t, north.EnsureStreams(ctx, install.Products...), "there is room for one copy of the locks")
 	events, err = northJS.Stream(ctx, "EVENTS")
 	require.NoError(t, err)
 	require.Equal(t, kept, events.CachedInfo().Config.MaxAge)
@@ -199,7 +200,7 @@ func TestVor_AFullStreamRefusesWhileEventsAreKept(t *testing.T) {
 	t.Cleanup(nc.Close)
 	js, err := jetstream.New(nc)
 	require.NoError(t, err)
-	require.NoError(t, q.EnsureStreams(ctx))
+	require.NoError(t, q.EnsureStreams(ctx, install.Products...))
 	state := func(stream string) jetstream.StreamState {
 		t.Helper()
 		s, err := js.Stream(ctx, stream)

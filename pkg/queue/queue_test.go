@@ -60,21 +60,24 @@ func TestStreamsOf_LeavesOutWhatOnlyAnOffProductReads(t *testing.T) {
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "TRACE"}, names("odin", "saga"))
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK"}, names("huginn"))
 	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "VOR"}, names("vor"))
-	require.Len(t, Streams, 5)
+	require.Equal(t, []string{"EVENTS", "MAIL", "WEBHOOK", "SLEIPNIR"}, names("sleipnir"))
+	require.Len(t, Streams, 6)
 }
 
-// What release 0.7.0 made. An upgrade must find the same, or it changes a stream.
-func TestStreams_AreThoseOfTheListByHand(t *testing.T) {
+// A change here changes a stream of an installation in its next upgrade.
+func TestStreams_TheSettingsOfEach(t *testing.T) {
 	day := 24 * time.Hour
 	require.ElementsMatch(t, []Stream{
 		{Name: "EVENTS", Subjects: []string{"odin.heimdall.>", "odin.odin.>", "odin.huginn.>", "odin.saga.>", "odin.muninn.>",
-			"odin.vor.>", "odin.forseti.>", "odin.brokkr.>"}, Kept: 14 * day, MaxBytes: 4 << 30},
+			"odin.vor.>", "odin.forseti.>", "odin.brokkr.>", "odin.sleipnir.>"}, Kept: 14 * day, MaxBytes: 4 << 30},
 		{Name: "MAIL", Subjects: []string{"odin.cmd.mail.>"}, Kept: time.Hour, MaxBytes: 64 << 20, Commands: true},
 		{Name: "TRACE", Subjects: []string{"odin.cmd.saga.>"}, Kept: day, MaxBytes: 2 << 30, Commands: true, Product: "saga"},
 		{Name: "WEBHOOK", Subjects: []string{"odin.cmd.odin.webhook"}, Kept: 5 * day, MaxBytes: 256 << 20, Commands: true},
 		{Name: "VOR", Subjects: []string{"odin.cmd.vor.>"}, Kept: 7 * day, MaxBytes: 64 << 20, Commands: true, Product: "vor"},
+		{Name: "SLEIPNIR", Subjects: []string{"odin.cmd.sleipnir.>"}, Kept: time.Hour, MaxBytes: 16 << 20, Commands: true,
+			Product: "sleipnir", Named: true},
 	}, Streams)
-	require.Equal(t, map[string]int64{"EVENTS": 1 << 30, "MAIL": 16 << 20, "TRACE": 512 << 20, "WEBHOOK": 64 << 20, "VOR": 16 << 20},
+	require.Equal(t, map[string]int64{"EVENTS": 1 << 30, "MAIL": 16 << 20, "TRACE": 512 << 20, "WEBHOOK": 64 << 20, "VOR": 16 << 20, "SLEIPNIR": 4 << 20},
 		smallBytes)
 }
 
@@ -91,8 +94,8 @@ func TestStreams_AProductComesInByOneEntry(t *testing.T) {
 func TestSized_RoomTheChartsReserve(t *testing.T) {
 	small, err := Sized("small")
 	require.NoError(t, err)
-	require.EqualValues(t, 1712324608, roomOf(small))
-	require.EqualValues(t, 6846152704, RoomNeeded())
+	require.EqualValues(t, 1716518912, roomOf(small))
+	require.EqualValues(t, 6862929920, RoomNeeded())
 	for i, s := range small {
 		full := Streams[i]
 		require.Positive(t, s.MaxBytes, s.Name)

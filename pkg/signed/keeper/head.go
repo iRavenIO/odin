@@ -26,6 +26,8 @@ var (
 	// ErrNoEpoch is a name without a state and without a trace of one: the service that signs has not made the first
 	// key yet.
 	ErrNoEpoch = errors.New("keeper: there is no epoch yet")
+	// ErrNotBehind is a call of WriteMembers for a name whose store is not behind. WriteHead writes its head.
+	ErrNotBehind = errors.New("keeper: the store is not behind for this name; WriteHead writes its head")
 )
 
 //go:embed swap.lua
@@ -216,12 +218,61 @@ func (r *Reader) swap(ctx context.Context, name string, exists bool, old, next s
 	return n == 1, nil
 }
 
+// WriteMembers writes the product's members of a head again while the store is behind, with the epoch, the seq and the
+// kid that the head in the cache has. It neither raises nor lowers them and ends nothing: the store stays behind, and
+// nothing is signed. So a list that a product keeps in its head, and that somebody emptied there, is back with the
+// next pass and not only with the next epoch. For a name that is not behind it gives ErrNotBehind and writes nothing,
+// and without a head that can be read ErrHead.
+func (r *Reader) WriteMembers(ctx context.Context, name string) error {
+	if err := r.knows(name); err != nil {
+		return err
+	}
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !slices.Contains(r.namesBehind(), name) {
+			return ErrNotBehind
+		}
+		seen, old, exists, there, err := r.head(ctx, name)
+		if err != nil {
+			return err
+		}
+		if !there {
+			return ErrHead
+		}
+		next, err := r.record(ctx, name, seen)
+		if err != nil {
+			return err
+		}
+		if next == old {
+			return nil
+		}
+		// What was read is what is replaced. When another copy wrote in between, its head is read and kept instead.
+		wrote, err := r.swap(ctx, name, exists, old, next)
+		if err != nil {
+			return err
+		}
+		if wrote {
+			return nil
+		}
+	}
+}
+
 // Pass writes every head again. The product runs it every 60 seconds in every copy, so that a cache that was emptied
-// has them back. A store that is behind is no error of Pass: Behind and OnBehind say it.
+// has them back. A store that is behind is no error of Pass: Behind and OnBehind say it, and Pass then writes the
+// members of the head that is there.
 func (r *Reader) Pass(ctx context.Context) error {
 	var failed error
 	for _, name := range r.names {
-		if err := r.WriteHead(ctx, name); err != nil && !errors.Is(err, ErrBehind) && !errors.Is(err, ErrNoEpoch) {
+		err := r.WriteHead(ctx, name)
+		if errors.Is(err, ErrBehind) {
+			// Without a head there is nothing to keep the numbers of, and another copy may have ended it in between.
+			if err = r.WriteMembers(ctx, name); errors.Is(err, ErrHead) || errors.Is(err, ErrNotBehind) {
+				err = nil
+			}
+		}
+		if err != nil && !errors.Is(err, ErrNoEpoch) {
 			failed = errors.Join(failed, fmt.Errorf("the head of %q: %w", name, err))
 		}
 	}

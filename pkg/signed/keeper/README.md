@@ -5,10 +5,11 @@ The server's side of [`pkg/signed`](../README.md): it makes and keeps the key th
 | File | What it does |
 |---|---|
 | `keeper.go` | `Open`, `Keeper`, `Sign`: for the one service that signs |
+| `record.go` | `SignRecord`: a record, signed with the live key |
 | `epoch.go` | `Start`: a new key after a change, a theft, a loss or a restore. `Pass` of the keeper |
 | `reader.go` | `OpenReader`, `Reader`: the two public routes, for every service of the product |
 | `state.go` | `ReadState`, `Bump`, `Behind` |
-| `head.go`, `swap.lua` | `WriteHead`, `Pass`, and the members that a product adds to its heads |
+| `head.go`, `swap.lua` | `WriteHead`, `WriteMembers`, `Pass`, and the members that a product adds to its heads |
 | `keys.go` | Makes, seals and opens the key |
 | `sql.go` | `Tables`: the SQL of the tables for a prefix |
 
@@ -107,6 +108,15 @@ One key of the cache for each name, without a lifetime: a JSON object with `v`, 
 - **Never a lower state.** Epoch and `seq` are compared as a pair, the epoch first, and what was compared is what is replaced, in one step of the cache. If the head is above the database, or has the same epoch with another `kid`, nothing is written, `Behind()` is true, `OnBehind` is told, and `Sign` fails with `ErrBehind`. The product refuses its writes and raises an alert until an epoch began with `restored`.
 - Whoever can write only the cache can put an old head back. On a cluster, documents of that state then count as current until the next `Pass`, at most 60 seconds.
 - A head that is not there or cannot be read makes `Sign` fail with `ErrHead`. The next `WriteHead` or `Pass` writes it.
+- **The members while the store is behind.** `WriteMembers(name)` writes the head again with the `epoch`, the `seq` and the `kid` that the head in the cache has, and the members as the product's function gives them now. `Pass` calls it for every name that is behind. So a list that a product keeps in its head, and that somebody emptied in the cache, is back within 60 seconds and not only with the next epoch. It never raises or lowers a number, and it ends nothing: the store stays behind, and nothing is signed. What was read is what is replaced, in one step of the cache. For a name that is not behind it gives `ErrNotBehind` and writes nothing, and without a head that can be read `ErrHead`.
+
+## Records
+
+`SignRecord(ctx, typ, name, body)` signs a [record](../README.md#the-record) with the live key. `name` is the name whose head the readers compare it with; every head of a product names the same key.
+
+- It asks the database each time and writes the head before it signs. A record has no epoch and no `seq` that the product read, so nothing else tells a true head from one that a restore left behind.
+- It fails with `ErrBehind` while the store is behind, as `Sign` does, and with `ErrEpoch` when an epoch began in the same moment; the next call then signs with the new key.
+- A record ends with its epoch. Sign it at each request from the product's own rows, and keep no signed record.
 
 ## Tables
 

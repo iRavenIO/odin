@@ -7,6 +7,7 @@ Finds out who is calling, from a token that Heimdall signed or a key that Heimda
 | `credential.go` | `Verifier`, `Middleware`, `Caller`, `From`, `With` |
 | `acting.go` | A key that names a user: the user's published record |
 | `run.go` | The credential of one run of an agent or a program: `RunOf`, `RunEntry` |
+| `signing.go` | The forms of a signing key, which is no credential: `SigningPublicID`, `SigningSecret`. `ReadPublished`, a user's record without a memory |
 
 ## Use
 
@@ -35,6 +36,7 @@ Put it only before routes that must not accept a token which other products rece
 - The credential of a run is good while Heimdall publishes the run (`RunEntry`) and the record of the user. When the run is ended, its parent is ended, or the user is suspended or deleted, it is refused within 5 seconds. Groups and attributes come from the record of the user, so they are those of now.
 - A service that has an older version of this package refuses the credential of a run: it has no session.
 - A request without `Authorization` is anonymous. A wrong credential is refused at once.
+- A signing key signs a request and is never sent. A bearer value in the form of its public id or its secret is refused with `401 wrong_kind_of_key` and is not looked up. [`pkg/signing`](../signing/README.md) is for the service that checks the signature.
 - A verifier takes tokens for one audience. Without `Config.Audience` that is `odin`, and a token may name others beside it. With another audience, the token names exactly that one. None can be made that takes any audience.
 - A verifier with another audience takes only a token of a person in one of the platform's own applications (`first_party: true`). It answers a call without a credential with `401 missing_credentials`. A key, any request with the header `odin-user`, a token of a service and one of another application are `401 invalid_token`. `Caller.Audience` then names the audience. It is empty for the ordinary verifier.
 - A token is ES256, with Heimdall's signing keys from `<base>/heimdall/.well-known/jwks.json`. The keys are read again hourly and are used for up to a day while Heimdall does not answer.

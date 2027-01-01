@@ -68,6 +68,9 @@ func TestTable_EachEntryIsWhole(t *testing.T) {
 		require.NotEmpty(t, p.Roles, "%s cannot read its settings", p.Name)
 		for _, r := range p.Roles {
 			require.True(t, r.Name == p.Name || strings.HasPrefix(r.Name, p.Name+"-"), r.Name)
+			require.NotContains(t, r.Seals, Signers, "%s: only Heimdall seals the secrets of signing keys", r.Name)
+			require.NotContains(t, r.Opens, Signers, "%s: OpensSigners says it", r.Name)
+			require.False(t, r.OpensSigners && p.Name == "heimdall", "Heimdall opens no secret of a signing key")
 		}
 		for _, s := range p.Streams {
 			require.Positive(t, s.Kept, s.Name)
@@ -107,6 +110,35 @@ func TestNames_AProductComesInByOneEntry(t *testing.T) {
 		"may made encrypt odin-mail-address"}, added)
 }
 
+// A product that takes signing keys says so in one role. Heimdall then seals for it and cannot open, and the role opens
+// and cannot seal.
+func TestKeyService_TheSecretsOfSigningKeys(t *testing.T) {
+	before, keys := all, keyService()
+	t.Cleanup(func() { all = before })
+	all = append(All(), Product{Name: "made", Title: "Made", Listed: true, Roles: []Role{
+		{Name: "made-door", OpensSigners: true}, {Name: "made-api"}}})
+	added := strings.Split(keyService(), "\n")
+	for _, line := range strings.Split(keys, "\n") {
+		i := slices.Index(added, line)
+		require.GreaterOrEqual(t, i, 0, line)
+		added = slices.Delete(added, i, i+1)
+	}
+	require.ElementsMatch(t, []string{"key odin-made-settings", "key odin-made-signers", "may odin encrypt odin-made-settings",
+		"may heimdall encrypt odin-made-signers", "role made-door", "may made-door decrypt odin-made-signers",
+		"may made-door decrypt odin-made-settings", "token made-door", "role made-api", "may made-api decrypt odin-made-settings",
+		"token made-api"}, added)
+
+	lines := strings.Split(keyService(), "\n")
+	require.Contains(t, lines, "may heimdall encrypt odin-muninn-signers")
+	require.Contains(t, lines, "may muninn decrypt odin-muninn-signers")
+	for _, line := range lines {
+		if strings.HasSuffix(line, "-"+Signers) && strings.HasPrefix(line, "may ") {
+			words := strings.Fields(line)
+			require.Equal(t, words[1] == "heimdall", words[2] == "encrypt", "%s: who seals does not open", line)
+		}
+	}
+}
+
 // keyService is what the key service of the development stack has: each key, and each role with what it may do.
 func keyService() string {
 	const mail = "odin-mail-address"
@@ -133,9 +165,21 @@ func keyService() string {
 				add("key " + key(purpose))
 				may("decrypt", key(purpose))
 			}
+			if r.OpensSigners {
+				add("key " + key(Signers))
+				may("decrypt", key(Signers))
+			}
 			may("decrypt", key("settings"))
 			if r.SealsMail {
 				may("encrypt", mail)
+			}
+			// Heimdall seals the secrets of the signing keys of every product that takes them, and opens none.
+			if p.Name == "heimdall" {
+				for _, other := range all {
+					if slices.ContainsFunc(other.Roles, func(r Role) bool { return r.OpensSigners }) {
+						may("encrypt", "odin-"+other.Name+"-"+Signers)
+					}
+				}
 			}
 			// Odin seals the settings of every product, and alone opens the addresses of mails.
 			if p.Name == "odin" {

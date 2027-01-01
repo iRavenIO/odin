@@ -39,6 +39,7 @@ func init() {
 		{"missing_credentials", 401, "This route needs a token or a key."},
 		{"invalid_token", 401, "The token was refused."},
 		{"invalid_key", 401, "The key is unknown, revoked or expired."},
+		{"wrong_kind_of_key", 401, "This is a signing key. It signs a request and is never sent as a token or a key."},
 		{"forbidden", 403, "The caller may not do this."},
 		{"setup_code_invalid", 403, "The setup code is wrong or used, or the installation already has an owner."},
 		{"not_found", 404, "There is no such thing, or the caller may not see it."},

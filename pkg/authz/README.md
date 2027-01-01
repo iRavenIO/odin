@@ -26,6 +26,17 @@ Serve `rt.Public()` on the public port and `rt.Internal()` on the internal one.
 
 A handler that reads `Kind == user` without a rule that keeps applications out must also look at `App`. A test makes an application's token with `testkit.Issuer.AppToken`.
 
+## A grant to one member
+
+A role gives every member the same permissions. `RegisterGrant(role, permissions...)` names permissions that one member of the role may hold and another not:
+
+```go
+authz.RegisterRole("auditor", "vor.ledger.read")
+authz.RegisterGrant("auditor", "vor.content.read")
+```
+
+`Holds` is then true for an auditor whose token names `vor.content.read` in `rights`, and false for every other auditor. A right that is not registered as a grant of the caller's role gives nothing, so a token cannot widen a role. Heimdall decides who has a grant and until when, and writes only the grants that hold into the token. A key, a run and another application hold nothing by a right.
+
 ## A manager
 
 The role `manager` holds nothing by itself. `Caller.Rights` comes from the token, and `Right` says what may be in it: `heimdall.users.read` as a whole, or `odin.settings.write:heimdall.invite.days` for one thing.

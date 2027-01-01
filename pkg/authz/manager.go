@@ -37,7 +37,8 @@ func Right(text string) bool {
 	return len(text) <= maxRight && form != nil && form.MatchString(thing)
 }
 
-// Holds tells whether the signed-in caller holds the whole permission, by their role or, as a manager, by a right.
+// Holds tells whether the signed-in caller holds the whole permission: by their role, by a grant to them that the
+// role allows, or, as a manager, by a right.
 func Holds(c credential.Caller, permission string) bool {
 	if c.Kind != credential.User || c.App {
 		return false
@@ -45,7 +46,7 @@ func Holds(c credential.Caller, permission string) bool {
 	if c.Role == Manager {
 		return slices.Contains(wholeRights, permission) && slices.Contains(c.Rights, permission)
 	}
-	return RoleHolds(c.Role, permission)
+	return RoleHolds(c.Role, permission) || granted(c, permission)
 }
 
 // HoldsFor tells whether the signed-in caller, or the credential of a run, holds the permission for this one thing. A handler

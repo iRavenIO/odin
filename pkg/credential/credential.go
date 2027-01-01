@@ -48,7 +48,7 @@ const maxScopes = 20
 
 var scopeForm = regexp.MustCompile(`^[a-z0-9._]{1,64}$`)
 
-// RoleManager is the role whose rights stand in the token. No other caller has Rights.
+// RoleManager is the role that holds nothing but the rights in the token.
 const RoleManager = "manager"
 
 // The most rights that a token may name.
@@ -95,8 +95,9 @@ type Caller struct {
 	// Maker is, for a key, the user who made it, and empty where that is not known. It is for counting the keys of
 	// one maker together and never gives a permission.
 	Maker string
-	// Rights are what the owner lets a manager do: permissions, or a permission for one thing behind a colon. Package
-	// authz reads them. Only a token with the role manager of one of the platform's own applications has them.
+	// Rights are what the owner lets this one member do beyond the role: for a manager permissions, or a permission
+	// for one thing behind a colon, and for another role the grants that the role allows. Package authz reads them
+	// and says which count. Only a token with a role, of one of the platform's own applications, has them.
 	Rights []string
 	// The three below are only in a token of one of the platform's own applications, and never of a key. None gives a
 	// permission.
@@ -439,7 +440,7 @@ func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
 	if v.named() {
 		out.Audience = v.cfg.Audience
 	}
-	if out.Role == RoleManager {
+	if out.Role != "" {
 		out.Rights = texts(c.Rights, maxRights)
 	}
 	out.IdentitiesChangedAt, out.SignedInAt, out.AMR = changedAt(c.Changed), signedInAt(c.AuthTime, now), methods(c.AMR)

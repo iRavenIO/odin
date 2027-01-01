@@ -38,6 +38,8 @@ type Rule struct {
 var (
 	mu    sync.RWMutex
 	roles = map[string]map[string]bool{}
+	// grants are the permissions that a member of a role holds only when the token names them.
+	grants = map[string]map[string]bool{}
 )
 
 // RegisterRole adds permissions to a role. Each product registers its own table at start.
@@ -53,6 +55,29 @@ func RegisterRole(role string, permissions ...string) {
 	for _, p := range permissions {
 		roles[role][p] = true
 	}
+}
+
+// RegisterGrant names permissions that one member of a role may hold and another not. The role does not give them:
+// a member holds one only while the rights of their token name it. Heimdall decides who has a grant and until when.
+func RegisterGrant(role string, permissions ...string) {
+	if role == Manager || role == "" {
+		panic("authz: a grant needs a role, and a manager holds only the rights of the list")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if grants[role] == nil {
+		grants[role] = map[string]bool{}
+	}
+	for _, p := range permissions {
+		grants[role][p] = true
+	}
+}
+
+// granted tells whether the caller's role may hold the permission by a grant, and the token names it.
+func granted(c credential.Caller, permission string) bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return permission != "" && grants[c.Role][permission] && slices.Contains(c.Rights, permission)
 }
 
 // RoleHolds tells whether a role holds a permission.

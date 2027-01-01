@@ -42,6 +42,7 @@ The role `manager` holds nothing by itself. `Caller.Rights` comes from the token
 
 - A route without a rule stops the program.
 - A user of the platform's own applications passes when the role holds the permission, or `AllowUser` is set. Another application passes only on an `AllowUser` route whose `UserScope` its scopes hold, or, when the owner marked it as the installation's own (`Caller.OwnApp`), on an `AllowUser` route with `OwnApp`, whatever its scopes are. `OwnApp` never stands for a permission, and without `AllowUser` it stops the program. A route that needs a scope of such an application does not set `OwnApp`. No key passes a `UserScope` of `openid`. A key passes when its scopes hold it, or, on an `AllowUser` route, `UserScope`. `Caller.ActingRole` opens no route.
+- The credential of a run (`credential.Run`) passes only on a route whose rule has `Run`, and only when its scopes hold the permission, or on an `AllowUser` route the `UserScope`. A scope for one thing opens only a route with `RunForOne`, whose handler asks `HoldsFor`. The role of the user never helps a run.
 - An `Internal` route answers `not_found` to every other caller.
 - The order is: recover, request id, log, installed, credential, rate limit, origin, rule, idempotency. The rule stands before idempotency, so that a kept answer is not given to a caller who may no longer call.
 

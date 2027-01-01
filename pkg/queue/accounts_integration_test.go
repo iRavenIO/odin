@@ -19,12 +19,16 @@ import (
 
 	"github.com/iRavenIO/odin/pkg/ids"
 	"github.com/iRavenIO/odin/pkg/install"
+	"github.com/iRavenIO/odin/pkg/product"
 	"github.com/iRavenIO/odin/pkg/queue"
 )
 
 // natsServer is the release that charts/stores of asgard installs. The stack's own has one account for all, and the tests may
 // not change it, so this one is a program of the test.
 const natsServer = "github.com/nats-io/nats-server/v2@v2.12.15"
+
+// every names each product that has a stream or an event: those of ODIN_PRODUCTS, and those that a switch turns on.
+var every = product.Names(func(p product.Product) bool { return !p.Front })
 
 // accounts starts a server with an account for each name, each with room for one installation and no more, and
 // gives the addresses.
@@ -72,7 +76,7 @@ func accounts(t *testing.T, room int64, names ...string) map[string]string {
 
 // The bounds of a small installation fit into the room of one, and those of a full one do not.
 func TestSmallInstallation_FitsItsRoom(t *testing.T) {
-	const room = 1716518912
+	const room = 1783627776
 	ctx := t.Context()
 	open := func(url string) (*queue.Conn, jetstream.JetStream) {
 		q, err := queue.Open(url, ids.New("tnt"))
@@ -88,8 +92,8 @@ func TestSmallInstallation_FitsItsRoom(t *testing.T) {
 	urls := accounts(t, room, "north", "south")
 	t.Setenv(queue.SizeVariable, "small")
 	north, js := open(urls["north"])
-	require.NoError(t, north.EnsureStreams(ctx, install.Products...))
-	require.NoError(t, north.EnsureStreams(ctx, install.Products...), "a second migration")
+	require.NoError(t, north.EnsureStreams(ctx, every...))
+	require.NoError(t, north.EnsureStreams(ctx, every...), "a second migration")
 	small, err := queue.Sized("small")
 	require.NoError(t, err)
 	bounds := func(js jetstream.JetStream, want []queue.Stream) {
@@ -103,13 +107,13 @@ func TestSmallInstallation_FitsItsRoom(t *testing.T) {
 	bounds(js, small)
 	t.Setenv(queue.SizeVariable, "full")
 	south, _ := open(urls["south"])
-	require.Error(t, south.EnsureStreams(ctx, install.Products...))
+	require.Error(t, south.EnsureStreams(ctx, every...))
 
 	// An installation that is there becomes small.
 	q, js := open(accounts(t, queue.RoomNeeded(), "west")["west"])
-	require.NoError(t, q.EnsureStreams(ctx, install.Products...))
+	require.NoError(t, q.EnsureStreams(ctx, every...))
 	t.Setenv(queue.SizeVariable, "small")
-	require.NoError(t, q.EnsureStreams(ctx, install.Products...))
+	require.NoError(t, q.EnsureStreams(ctx, every...))
 	bounds(js, small)
 }
 
@@ -145,8 +149,8 @@ func TestTwoInstallations_OneServer(t *testing.T) {
 	}
 	north, northJS, _ := open("north")
 	south, southJS, southNC := open("south")
-	require.NoError(t, north.EnsureStreams(ctx, install.Products...), "an account of RoomNeeded holds them all")
-	require.NoError(t, south.EnsureStreams(ctx, install.Products...))
+	require.NoError(t, north.EnsureStreams(ctx, every...), "an account of RoomNeeded holds them all")
+	require.NoError(t, south.EnsureStreams(ctx, every...))
 	// The account is full now, but for the locks. A stream that has other settings is still brought back to its own.
 	events, err := northJS.Stream(ctx, "EVENTS")
 	require.NoError(t, err)
@@ -156,7 +160,7 @@ func TestTwoInstallations_OneServer(t *testing.T) {
 	other.MaxAge = time.Hour
 	_, err = northJS.UpdateStream(ctx, other)
 	require.NoError(t, err)
-	require.NoError(t, north.EnsureStreams(ctx, install.Products...), "there is room for one copy of the locks")
+	require.NoError(t, north.EnsureStreams(ctx, every...), "there is room for one copy of the locks")
 	events, err = northJS.Stream(ctx, "EVENTS")
 	require.NoError(t, err)
 	require.Equal(t, kept, events.CachedInfo().Config.MaxAge)
@@ -214,7 +218,7 @@ func TestVor_AFullStreamRefusesWhileEventsAreKept(t *testing.T) {
 	t.Cleanup(nc.Close)
 	js, err := jetstream.New(nc)
 	require.NoError(t, err)
-	require.NoError(t, q.EnsureStreams(ctx, install.Products...))
+	require.NoError(t, q.EnsureStreams(ctx, every...))
 	state := func(stream string) jetstream.StreamState {
 		t.Helper()
 		s, err := js.Stream(ctx, stream)

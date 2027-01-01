@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -389,7 +390,10 @@ func streams(t *testing.T, e *testkit.Env, subject string) {
 			}
 		}
 		for _, name := range made {
-			require.NoError(t, js.DeleteStream(ctx, name))
+			// A stream that waits for the name of its product was never made here.
+			if err := js.DeleteStream(ctx, name); !errors.Is(err, jetstream.ErrStreamNotFound) {
+				require.NoError(t, err)
+			}
 		}
 	})
 	require.NoError(t, e.Queue().EnsureStreams(ctx, install.Products...))

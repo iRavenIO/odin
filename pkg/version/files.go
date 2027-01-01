@@ -8,13 +8,14 @@ type Files struct{ RQLite, ClickHouse int }
 // Released names, by minor release, the files of each product, as the tags of that release hold them. The upgrade job
 // judges a database by it, so the release that follows a minor release needs its line: without it the job refuses. The
 // newest line is of the release that is being made: a new file of a product changes it, or begins the line of the next
-// minor release.
+// minor release. A product that has no file yet stands with zeros in the newest line, so that its first file is not
+// forgotten: that file moves it to the line of its release.
 var Released = map[string]map[string]Files{
 	"0.3": {"odin": {2, 1}, "heimdall": {3, 0}, "huginn": {4, 3}, "saga": {1, 3}},
 	"0.4": {"odin": {2, 1}, "heimdall": {4, 0}, "huginn": {4, 3}, "saga": {5, 9}, "muninn": {4, 0}},
 	"0.5": {"odin": {2, 1}, "heimdall": {4, 0}, "huginn": {4, 3}, "saga": {6, 11}, "muninn": {8, 0}},
 	"0.6": {"odin": {3, 1}, "heimdall": {5, 0}, "huginn": {4, 3}, "saga": {6, 11}, "muninn": {8, 0}},
-	"0.7": {"odin": {4, 1}, "heimdall": {8, 0}, "huginn": {5, 3}, "saga": {9, 12}, "muninn": {9, 0}},
+	"0.7": {"odin": {4, 1}, "heimdall": {8, 0}, "huginn": {5, 3}, "saga": {9, 12}, "muninn": {9, 0}, "mimir": {0, 0}},
 }
 
 // Minor is a release without its patch, "0.4", or "" when it is not a release.

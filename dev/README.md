@@ -14,6 +14,7 @@ The outside systems an Odin service needs while it is being developed, as one Do
 | `brokkr-sign.token`, `brokkr-library.token` | The same for Brokkr's two services |
 | `sleipnir-api.token`, `sleipnir-work.token` | The same for Sleipnir's two services |
 | `dagr-api.token`, `dagr-tick.token` | The same for Dagr's two services |
+| `mimir-door.token`, `mimir-api.token` | The same for Mímir's two services |
 | [`init/`](init/README.md) | What is prepared after the start |
 
 ## Use

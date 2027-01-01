@@ -138,13 +138,15 @@ func TestEnsureStreams_OneCopyWithoutACluster(t *testing.T) {
 	}
 }
 
-func TestEvents_KeepTheEndOfARun(t *testing.T) {
+func TestEvents_KeepWhatLaterProductsPublish(t *testing.T) {
 	e := testkit.Stack(t)
 	q := e.Queue()
 	require.NoError(t, q.EnsureStreams(context.Background()))
 	mark := strings.TrimPrefix(e.Tenant, "tnt_")
-	for _, product := range []string{"sleipnir", "gleipnir", "dagr"} {
-		subject := "odin." + product + ".run.ended." + mark
+	for _, event := range []string{"sleipnir.run.ended", "gleipnir.run.ended", "dagr.run.ended", "mimir.code.learnt", "mimir.code.behind",
+		"mimir.code.verdict"} {
+		product, _, _ := strings.Cut(event, ".")
+		subject := "odin." + event + "." + mark
 		require.NoError(t, q.Publish(context.Background(), subject, queue.Actor{Kind: "service", ID: product}, map[string]string{"run": "run_1"}))
 
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)

@@ -116,6 +116,9 @@ var all = []Product{
 			{Name: "dagr-api", Seals: []string{"what"}, Opens: []string{"what"}},
 			{Name: "dagr-tick", Opens: []string{"what"}},
 		}},
+	// The service of Mímir that answers holds no key. The one that takes what is handed in signs a verdict on a change.
+	{Name: "mimir", Title: "Mímir", Switch: "odin.mimir.enabled",
+		Roles: []Role{both("mimir-door", false, "signing"), both("mimir-api", false)}},
 	{Name: "yggdrasil", Title: "Yggdrasil", Front: true, Listed: true, ByDefault: true},
 	{Name: "draupnir", Title: "Draupnir", Front: true, Listed: true, ByDefault: true},
 }

@@ -73,7 +73,7 @@ Before an installation takes this version:
 
 An installation that names Sleipnir in `ODIN_PRODUCTS` needs 16,777,216 bytes more than one without it (small: 4,194,304). One that runs Bifröst needs 268,435,456 bytes more (small: 67,108,864). The sum above holds both.
 
-The same holds for `odin.forseti.>`, `odin.brokkr.>`, `odin.sleipnir.>`, `odin.bifrost.>`, `odin.gleipnir.>` and `odin.dagr.>`: every product of an installation must have a version that knows the subject before Forseti, Brokkr, Sleipnir, Bifröst, Gleipnir or Dagr publishes. Dagr reads `odin.sleipnir.>` and `odin.gleipnir.>` to learn that a run ended.
+The same holds for `odin.forseti.>`, `odin.brokkr.>`, `odin.sleipnir.>`, `odin.bifrost.>`, `odin.gleipnir.>`, `odin.dagr.>` and `odin.mimir.>`: every product of an installation must have a version that knows the subject before Forseti, Brokkr, Sleipnir, Bifröst, Gleipnir, Dagr or Mímir publishes. Mímir's subjects are `odin.mimir.code.learnt`, `odin.mimir.code.behind` and `odin.mimir.code.verdict`; they carry ids and commits only. Dagr reads `odin.sleipnir.>` and `odin.gleipnir.>` to learn that a run ended.
 
 From the release after 0.6.2 on, `EnsureStreams` leaves a subject of a stream that it does not know, because a newer product added it. So a subject that no product uses any more has to be removed by hand. One case loses such a subject: a `migrate` that dies while it makes a stream anew. Publishing there then fails until the `migrate` of the newer product runs again.
 

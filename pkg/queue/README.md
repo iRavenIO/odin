@@ -96,6 +96,7 @@ go run ./cmd/odin migrate
 
 ## Rules
 
+- The envelope is the contract [`event-envelope`](../../contracts/event-envelope/v1/README.md), in the version of `Form`. `contract_test.go` tests what this package writes and reads against its examples. A change of the envelope is a new version there, and a new `Form`.
 - A subject is `odin.<product>.<thing>.<what happened>` or `odin.cmd.<product>.<verb>`.
 - A handler must do no harm when a message comes again.
 - A message left with `Later` waits 1 second to 5 minutes. It comes again as often as it is left, until the stream's time is over. It is not dropped for that: `ConsumeBatch` sets no highest number of deliveries. `Refuse` wins over `Later`. A batch that fails comes again whole.

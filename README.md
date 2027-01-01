@@ -48,6 +48,7 @@ make itest
 | [`internal/`](internal/README.md) | The program's own code |
 | [`pkg/`](pkg/README.md) | Packages that every Odin service uses |
 | [`migrations/`](migrations/README.md) | The files that make Odin's tables |
+| [`contracts/`](contracts/README.md) | The forms that products agree on, with examples that every product tests against |
 | [`scripts/`](scripts/README.md) | The check of a release's number |
 
 Files: `settings.go` holds Odin's own settings and carries the migrations; `openapi.yaml` describes every route of the program; `forms.txt` lists the forms of what is stored; `Makefile` holds the commands; `Dockerfile` makes the container.
@@ -60,6 +61,7 @@ The Go libraries in `go.mod`. Heimdall, Huginn, Saga and Muninn use `pkg/`.
 
 - A route that is registered is described in `openapi.yaml`, and the other way round. `make openapi` checks it.
 - A migration that was released never changes. `scripts/check-release.sh` refuses such a release.
+- A published version of a contract never changes. `make check` fails when a file of one differs from its digest in `contracts/digests.txt`.
 
 ## Good to know
 

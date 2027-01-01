@@ -253,6 +253,16 @@ func (v *Verifier) check(r *http.Request) (Caller, error) {
 	return v.token(r.Context(), value)
 }
 
+// Token judges a token that came in another way than as the credential of the request, such as in a body. It takes no key.
+func (v *Verifier) Token(ctx context.Context, raw string) (Caller, error) {
+	c, err := v.token(ctx, raw)
+	if err != nil {
+		return Caller{}, err
+	}
+	c.Tenant = v.cfg.Tenant
+	return c, nil
+}
+
 // named tells whether the verifier is for an audience of its own.
 func (v *Verifier) named() bool { return v.cfg.Audience != ordinary }
 

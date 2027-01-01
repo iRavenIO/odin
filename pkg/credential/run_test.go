@@ -25,6 +25,19 @@ func TestRun_FillsTheCaller(t *testing.T) {
 		Run: credential.RunOf{ID: "slr_1", Service: service, Name: "chat", Digest: digest}}, w.got)
 }
 
+func TestToken_FromABody(t *testing.T) {
+	w, user := setup(t), ids.New("usr")
+	v := w.iss.Verifier()
+	c, err := v.Token(t.Context(), w.iss.Token(t, map[string]any{"sub": user}))
+	require.NoError(t, err)
+	require.Equal(t, []string{credential.User, user, w.iss.Tenant}, []string{c.Kind, c.User, c.Tenant})
+	c, err = v.Token(t.Context(), w.iss.Run(t, user, "slr_1", nil, "huginn.call"))
+	require.NoError(t, err)
+	require.Equal(t, credential.Run, c.Kind)
+	_, err = v.Token(t.Context(), w.iss.Key(t, "huginn.call"))
+	require.Error(t, err)
+}
+
 func TestRun_EndsWithItsRecord(t *testing.T) {
 	const grant = "rgr_01bx5zzkbkactav9wevgemmvrz"
 	for name, end := range map[string]func(w *world, service, user string) error{

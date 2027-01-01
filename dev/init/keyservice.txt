@@ -29,6 +29,8 @@ key odin-sleipnir-credentials
 key odin-gleipnir-settings
 key odin-dagr-settings
 key odin-dagr-what
+key odin-mimir-settings
+key odin-mimir-signing
 key odin-mail-address
 key odin-signed-test
 role heimdall
@@ -54,6 +56,7 @@ may odin encrypt odin-bifrost-settings
 may odin encrypt odin-sleipnir-settings
 may odin encrypt odin-gleipnir-settings
 may odin encrypt odin-dagr-settings
+may odin encrypt odin-mimir-settings
 role huginn
 may huginn encrypt odin-huginn-providers
 may huginn decrypt odin-huginn-providers
@@ -132,3 +135,11 @@ role dagr-tick
 may dagr-tick decrypt odin-dagr-what
 may dagr-tick decrypt odin-dagr-settings
 token dagr-tick
+role mimir-door
+may mimir-door encrypt odin-mimir-signing
+may mimir-door decrypt odin-mimir-signing
+may mimir-door decrypt odin-mimir-settings
+token mimir-door
+role mimir-api
+may mimir-api decrypt odin-mimir-settings
+token mimir-api

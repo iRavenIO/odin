@@ -4,6 +4,7 @@ package authz
 import (
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/iRavenIO/odin/pkg/credential"
@@ -27,6 +28,11 @@ type Rule struct {
 	// Narrow is a permission that also opens the route to a manager who holds it for some thing only. The handler must
 	// then ask HoldsFor for the one thing, before every other check. Without Narrow such a manager is refused here.
 	Narrow string
+	// Run also takes the credential of a run that holds UserScope, or Permission. Without it a route refuses every run.
+	Run bool
+	// RunForOne, with Run, also takes a run whose scope names one thing. The handler must then ask HoldsFor for the one
+	// thing, before every other check.
+	RunForOne bool
 }
 
 var (
@@ -81,6 +87,10 @@ func (rule Rule) Decide(c credential.Caller) error {
 		if rule.AllowUser && c.User != "" || Holds(c, rule.Permission) || len(narrow(c, rule.Narrow)) > 0 {
 			return nil
 		}
+	case c.Kind == credential.Run:
+		if rule.Run && c.User != "" && rule.takesRun(c.Scopes) {
+			return nil
+		}
 	case c.Kind == credential.Key:
 		if rule.Permission != "" && slices.Contains(c.Scopes, rule.Permission) {
 			return nil
@@ -93,6 +103,14 @@ func (rule Rule) Decide(c credential.Caller) error {
 	return errs.New("forbidden")
 }
 
+func (rule Rule) takesRun(scopes []string) bool {
+	return slices.ContainsFunc(scopes, func(held string) bool {
+		name, _, one := strings.Cut(held, ":")
+		return (!one || rule.RunForOne) && (rule.Permission != "" && name == rule.Permission ||
+			rule.AllowUser && rule.UserScope != "" && rule.UserScope != credential.OpenID && name == rule.UserScope)
+	})
+}
+
 // Require lets a request through only if the rule allows its caller.
 func Require(rule Rule) func(http.Handler) http.Handler {
 	if rule == (Rule{}) {
@@ -100,6 +118,9 @@ func Require(rule Rule) func(http.Handler) http.Handler {
 	}
 	if rule.OwnApp && !rule.AllowUser {
 		panic("authz: OwnApp without AllowUser opens nothing")
+	}
+	if rule.RunForOne && !rule.Run || rule.Run && rule.Permission == "" && (!rule.AllowUser || rule.UserScope == "" || rule.UserScope == credential.OpenID) {
+		panic("authz: Run without a scope opens nothing")
 	}
 	if rule.Narrow != "" && narrowRights[rule.Narrow] == nil {
 		panic("authz: nobody holds this permission for one thing")

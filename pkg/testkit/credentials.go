@@ -107,6 +107,24 @@ func (i *Issuer) AppToken(t *testing.T, claims map[string]any, scopes ...string)
 	return i.Token(t, all)
 }
 
+// Run makes the credential of a run of a user and publishes that it is good, with the user's record. fields change the claim
+// run. A second call for the same run and service makes another credential that is as good.
+func (i *Issuer) Run(t *testing.T, user, run string, fields map[string]any, scopes ...string) string {
+	t.Helper()
+	of := map[string]any{"id": run, "service": "kcl_01arz3ndektsv4rrffq69g5fav", "grant": "rgr_01arz3ndektsv4rrffq69g5fav"}
+	maps.Copy(of, fields)
+	service, _ := of["service"].(string)
+	grant, _ := of["grant"].(string)
+	if err := i.cache.Set(context.Background(), credential.RunEntry(service, run), grant, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := i.cache.Get(context.Background(), UserEntry(user)); err != nil || !found {
+		i.User(t, user, nil)
+	}
+	return i.Token(t, map[string]any{"sub": user, "sid": nil, "cid": nil, "first_party": nil, "auth_time": nil, "amr": nil,
+		"run": of, "scope": strings.Join(scopes, " ")})
+}
+
 // Key makes a key and publishes its record.
 func (i *Issuer) Key(t *testing.T, scopes ...string) string { return i.KeyWith(t, nil, scopes...) }
 

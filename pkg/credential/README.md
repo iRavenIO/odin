@@ -6,13 +6,14 @@ Finds out who is calling, from a token that Heimdall signed or a key that Heimda
 |---|---|
 | `credential.go` | `Verifier`, `Middleware`, `Caller`, `From`, `With` |
 | `acting.go` | A key that names a user: the user's published record |
+| `run.go` | The credential of one run of an agent or a program: `RunOf`, `RunEntry` |
 
 ## Use
 
 ```go
 v := credential.NewVerifier(credential.Config{BaseURL: base, Tenant: tenant}, c, clock.System{})
 handler := v.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-	who := credential.From(r.Context()) // who.Kind: anonymous, user, key or internal
+	who := credential.From(r.Context()) // who.Kind: anonymous, user, key, run or internal
 }))
 ```
 
@@ -30,6 +31,9 @@ Put it only before routes that must not accept a token which other products rece
 
 ## Rules
 
+- A run has a credential of its own, the kind `run`. It is a token that Heimdall signs for one run and one user, with a short list of scopes. Such a caller has no role, and a route refuses it unless its rule has `Run`. A scope may name one thing, as in `mimir.code.read:rep_1`; then only a route with `RunForOne` takes it, and the handler asks `authz.HoldsFor`.
+- The credential of a run is good while Heimdall publishes the run (`RunEntry`) and the record of the user. When the run is ended, its parent is ended, or the user is suspended or deleted, it is refused within 5 seconds. Groups and attributes come from the record of the user, so they are those of now.
+- A service that has an older version of this package refuses the credential of a run: it has no session.
 - A request without `Authorization` is anonymous. A wrong credential is refused at once.
 - A verifier takes tokens for one audience. Without `Config.Audience` that is `odin`, and a token may name others beside it. With another audience, the token names exactly that one. None can be made that takes any audience.
 - A verifier with another audience takes only a token of a person in one of the platform's own applications (`first_party: true`). It answers a call without a credential with `401 missing_credentials`. A key, any request with the header `odin-user`, a token of a service and one of another application are `401 invalid_token`. `Caller.Audience` then names the audience. It is empty for the ordinary verifier.

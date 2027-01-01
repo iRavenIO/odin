@@ -36,6 +36,8 @@ const (
 	User      = "user"
 	Key       = "key"
 	Internal  = "internal"
+	// Run is the credential of one run of an agent or a program for one user. A route takes it only if its rule says so.
+	Run = "run"
 )
 
 // OpenID is the scope of a sign-in. A rule whose UserScope it is takes no key.
@@ -116,6 +118,9 @@ type Caller struct {
 	// time-based code followed. Empty is not known. For an act that needs a second person a service refuses otp without
 	// mfa, and also a confirmation that is older than IdentitiesChangedAt: one of the two is not enough.
 	AMR []string
+	// Run says for which run the credential was made, when Kind is Run. Such a caller acts for User, holds Scopes and
+	// nothing else, and has no Role.
+	Run RunOf
 	// Audience is the one audience of the token when Config named another than odin, and empty otherwise. A handler that
 	// must have such a token can make sure with it that it stands behind the right verifier.
 	Audience string
@@ -150,6 +155,10 @@ func Info(ctx context.Context) httpx.CallerInfo {
 	i := httpx.CallerInfo{Kind: c.Kind, Subject: c.User, Key: c.Key}
 	if c.App {
 		i.App = c.Client
+	}
+	if c.Kind == Run {
+		// A run shares the limits of its user. It shares no answer with them, and none with another run.
+		i.App = c.Run.Service + "." + c.Run.ID
 	}
 	if c.Key != "" {
 		// Two keys that act for one user do not share answers, nor does one key for two users.
@@ -268,6 +277,8 @@ type claims struct {
 	OwnApp     any `json:"own_app"`
 	Scope      any `json:"scope"`
 	Rights     any `json:"rights"`
+	// Run is there in the credential of a run and in no other token.
+	Run json.RawMessage `json:"run"`
 	// These are not read with the token, so that no form of them, such as 1e999, has the token refused.
 	Changed  json.RawMessage `json:"identities_changed_at"`
 	AuthTime json.RawMessage `json:"auth_time"`
@@ -367,6 +378,9 @@ func (v *Verifier) token(ctx context.Context, raw string) (Caller, error) {
 		c.ExpiresAt == nil || !now.Before(c.ExpiresAt.Time) ||
 		c.IssuedAt == nil || c.IssuedAt.After(now.Add(time.Minute)) {
 		return Caller{}, refused
+	}
+	if len(c.Run) > 0 {
+		return v.run(ctx, c)
 	}
 	// Heimdall never writes both, whatever they say.
 	if c.FirstParty != nil && c.OwnApp != nil {

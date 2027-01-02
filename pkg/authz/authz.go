@@ -14,7 +14,10 @@ import (
 
 // Rule says who may call a route.
 type Rule struct {
-	Permission     string
+	Permission string
+	// Or is a second permission that opens the route as Permission does, for a narrow right beside a wide one. What a caller who
+	// holds only one of them may see or do is for the handler, which asks Decide with that one alone.
+	Or             string
 	AllowUser      bool
 	AllowAnonymous bool
 	Internal       bool
@@ -112,7 +115,7 @@ func (rule Rule) Decide(c credential.Caller) error {
 			return nil
 		}
 	case c.Kind == credential.User:
-		if rule.AllowUser && c.User != "" || Holds(c, rule.Permission) || len(narrow(c, rule.Narrow)) > 0 {
+		if rule.AllowUser && c.User != "" || Holds(c, rule.Permission) || Holds(c, rule.Or) || len(narrow(c, rule.Narrow)) > 0 {
 			return nil
 		}
 	case c.Kind == credential.Run:
@@ -120,6 +123,9 @@ func (rule Rule) Decide(c credential.Caller) error {
 			return nil
 		}
 	case c.Kind == credential.Key:
+		if rule.Or != "" && slices.Contains(c.Scopes, rule.Or) {
+			return nil
+		}
 		if rule.Permission != "" && slices.ContainsFunc(c.Scopes, func(held string) bool {
 			name, thing, one := strings.Cut(held, ":")
 			return held == rule.Permission || rule.KeyForOne && one && thing != "" && name == rule.Permission
@@ -137,7 +143,7 @@ func (rule Rule) Decide(c credential.Caller) error {
 func (rule Rule) takesRun(scopes []string) bool {
 	return slices.ContainsFunc(scopes, func(held string) bool {
 		name, _, one := strings.Cut(held, ":")
-		return (!one || rule.RunForOne) && (rule.Permission != "" && name == rule.Permission ||
+		return (!one || rule.RunForOne) && (rule.Permission != "" && name == rule.Permission || rule.Or != "" && held == rule.Or ||
 			rule.AllowUser && rule.UserScope != "" && rule.UserScope != credential.OpenID && name == rule.UserScope)
 	})
 }
@@ -155,6 +161,9 @@ func Require(rule Rule) func(http.Handler) http.Handler {
 	}
 	if rule.KeyForOne && rule.Permission == "" {
 		panic("authz: KeyForOne without a permission opens nothing")
+	}
+	if rule.Or != "" && (rule.Permission == "" || rule.Or == rule.Permission) {
+		panic("authz: Or stands beside another permission")
 	}
 	if rule.Narrow != "" && narrowRights[rule.Narrow] == nil {
 		panic("authz: nobody holds this permission for one thing")

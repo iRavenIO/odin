@@ -5,6 +5,7 @@ The messages between products, over NATS JetStream. Delivery is at least once.
 | File | What it does |
 |---|---|
 | `queue.go` | `Open`, `Publish`, `Consume` |
+| `about.go` | `PublishTold` and `EnvelopeTold`: a message that also says in general words what it is about (`About`) and which run caused it (`Cause`). An unknown kind and a text that is too long are refused |
 | `streams.go` | The streams, their sizes, and `EnsureStreams` |
 | `batch.go` | `ConsumeBatch`, `Delivery.Refuse`, `Delivery.Later` and `Waiting`; a `Delivery` carries `Sequence`, its place in the stream, and `Arrived`, when the queue took it: the queue's own time, the same at each delivery |
 | `each.go` | `ConsumeEach`: several messages at once, each acknowledged by itself; `PublishAs`: an id of the caller's own; `Send`: a message of `Envelope` that was kept elsewhere first, with its id and time |
@@ -96,7 +97,7 @@ go run ./cmd/odin migrate
 
 ## Rules
 
-- The envelope is the contract [`event-envelope`](../../contracts/event-envelope/v1/README.md), in the version of `Form`. `contract_test.go` tests what this package writes and reads against its examples. A change of the envelope is a new version there, and a new `Form`.
+- The envelope is the contract [`event-envelope`](../../contracts/event-envelope/v2/README.md), in the version of `Contract`. `contract_test.go` tests what this package writes and reads against its examples. A change of the envelope is a new version there, and a new `Form`.
 - A subject is `odin.<product>.<thing>.<what happened>` or `odin.cmd.<product>.<verb>`.
 - A handler must do no harm when a message comes again.
 - A message left with `Later` waits 1 second to 5 minutes. It comes again as often as it is left, until the stream's time is over. It is not dropped for that: `ConsumeBatch` sets no highest number of deliveries. `Refuse` wins over `Later`. A batch that fails comes again whole.

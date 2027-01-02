@@ -13,6 +13,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/clock"
 	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/logx"
+	"github.com/iRavenIO/odin/pkg/queue"
 )
 
 // Limits bound a reading statement: how long it runs, how many rows it reads and how much memory it takes.
@@ -27,7 +28,9 @@ var ReadLimits = Limits{Time: 20 * time.Second, Rows: 50_000_000, Memory: 1 << 3
 // Filter says which events are asked for. From and To are both set, and both are inside the range.
 type Filter struct {
 	Type, Actor, ID string
-	From, To        time.Time
+	// Kind, Source and Place are those of what the event is about, and Run is the run that caused it.
+	Kind, Source, Place, Run string
+	From, To                 time.Time
 }
 
 // position is where a page ended: the time and the id of its last event.
@@ -42,6 +45,8 @@ type Event struct {
 	At    string          `json:"at"`
 	Type  string          `json:"type"`
 	Actor *Actor          `json:"actor,omitempty"`
+	About *queue.About    `json:"about,omitempty"`
+	Cause *queue.Cause    `json:"cause,omitempty"`
 	Data  json.RawMessage `json:"data"`
 }
 
@@ -84,11 +89,17 @@ func (s *Service) statement(f Filter, after *position, limit int, now time.Time)
 	if f.ID != "" {
 		c = append(c, "has(ids, "+a.text(f.ID)+")")
 	}
+	for _, one := range []struct{ column, value string }{{"about_kind", f.Kind}, {"about_source", f.Source},
+		{"about_place", f.Place}, {"cause_run", f.Run}} {
+		if one.value != "" {
+			c = append(c, one.column+" = "+a.text(one.value))
+		}
+	}
 	if after != nil {
 		at := time.UnixMilli(after.At)
 		c = append(c, "(at < "+a.instant(at)+" OR (at = "+a.instant(at)+" AND id < "+a.text(after.ID)+"))")
 	}
-	return "SELECT id, at, type, actor_kind, actor_id, data FROM " + s.Table + " FINAL WHERE " +
+	return "SELECT id, at, type, actor_kind, actor_id, data, about, cause FROM " + s.Table + " FINAL WHERE " +
 		strings.Join(c, " AND ") + " ORDER BY at DESC, id DESC LIMIT " + a.add(uint64(limit+1), "UInt64"), a
 }
 
@@ -117,8 +128,9 @@ func (s *Service) read(ctx context.Context, f Filter, after *position, limit int
 			e                   Event
 			at                  time.Time
 			kind, actor, stored string
+			about, cause        string
 		)
-		if err := rows.Scan(&e.ID, &at, &e.Type, &kind, &actor, &stored); err != nil {
+		if err := rows.Scan(&e.ID, &at, &e.Type, &kind, &actor, &stored, &about, &cause); err != nil {
 			return nil, nil, unavailable(ctx, err)
 		}
 		e.At, e.Data = at.UTC().Format("2006-01-02T15:04:05.000Z"), json.RawMessage(stored)
@@ -127,6 +139,17 @@ func (s *Service) read(ctx context.Context, f Filter, after *position, limit int
 		}
 		if kind != "" {
 			e.Actor = &Actor{Kind: kind, ID: actor}
+		}
+		if about != "" {
+			// A part that cannot be read is left out, as data that is no JSON.
+			if part := new(queue.About); json.Unmarshal([]byte(about), part) == nil {
+				e.About = part
+			}
+		}
+		if cause != "" {
+			if part := new(queue.Cause); json.Unmarshal([]byte(cause), part) == nil {
+				e.Cause = part
+			}
 		}
 		out, positions = append(out, e), append(positions, position{At: at.UnixMilli(), ID: e.ID})
 	}

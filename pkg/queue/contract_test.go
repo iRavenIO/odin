@@ -12,9 +12,9 @@ import (
 	"github.com/iRavenIO/odin/contracts"
 )
 
-// The envelope that this package writes and reads is the contract event-envelope, in the version of Form.
+// The envelope that this package writes and reads is the contract event-envelope, in the version of Contract.
 func TestEnvelope_IsTheContract(t *testing.T) {
-	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(contracts.Schema("event-envelope", Form)))
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(contracts.Schema("event-envelope", Contract)))
 	require.NoError(t, err)
 	c := jsonschema.NewCompiler()
 	require.NoError(t, c.AddResource("schema.json", doc))
@@ -32,6 +32,10 @@ func TestEnvelope_IsTheContract(t *testing.T) {
 		"a command": func() (Message, error) {
 			return Envelope("tnt_01j00000000000000000000000", "odin.cmd.mail.send", Actor{Kind: "service", ID: "heimdall"}, []int{1}, now)
 		},
+		"one that tells": func() (Message, error) {
+			return EnvelopeTold("tnt_01j00000000000000000000000", "odin.bifrost.source.told", Actor{}, nil,
+				Told{&About{Source: "code", Kind: Opened}, &Cause{"run_1", 1}}, now)
+		},
 	} {
 		m, err := made()
 		require.NoError(t, err, name)
@@ -42,7 +46,7 @@ func TestEnvelope_IsTheContract(t *testing.T) {
 		require.NoError(t, schema.Validate(v), "%s: %s", name, b)
 	}
 
-	pass := contracts.Pass("event-envelope", Form)
+	pass := contracts.Pass("event-envelope", Contract)
 	require.NotEmpty(t, pass)
 	for _, e := range pass {
 		var m Message
@@ -58,7 +62,7 @@ func TestEnvelope_IsTheContract(t *testing.T) {
 	}
 
 	// What the form refuses for its type, this package does not write.
-	fail := contracts.Fail("event-envelope", Form)
+	fail := contracts.Fail("event-envelope", Contract)
 	require.NotEmpty(t, fail)
 	refused := 0
 	for _, e := range fail {

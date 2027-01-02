@@ -649,6 +649,10 @@ paths:
         - {"name": "type", "in": "query", "description": "The beginning of a type, for example heimdall.user.", "schema": {"type": "string"}}
         - {"name": "actor", "in": "query", "description": "The id of who caused the event.", "schema": {"type": "string"}}
         - {"name": "id", "in": "query", "description": "An id that is anywhere in the data.", "schema": {"type": "string"}}
+        - {"name": "kind", "in": "query", "description": "about.kind of the event.", "schema": {"type": "string", "enum": ["opened", "changed", "accepted", "closed", "mentioned", "answered", "finished", "due"]}}
+        - {"name": "source", "in": "query", "description": "about.source of the event.", "schema": {"type": "string", "maxLength": 200}}
+        - {"name": "place", "in": "query", "description": "about.place of the event.", "schema": {"type": "string", "maxLength": 200}}
+        - {"name": "run", "in": "query", "description": "The id of the run that caused the event.", "schema": {"type": "string", "maxLength": 200}}
         - {"name": "from", "in": "query", "description": "The oldest time, RFC 3339. By default 24 hours before to. At most 31 days before to.", "schema": {"type": "string", "format": "date-time"}}
         - {"name": "to", "in": "query", "description": "The newest time, RFC 3339. By default now.", "schema": {"type": "string", "format": "date-time"}}
         - {"name": "cursor", "in": "query", "description": "next_cursor of the page before.", "schema": {"type": "string"}}
@@ -1366,7 +1370,28 @@ components:
         at: {"type": "string", "format": "date-time"}
         type: {"type": "string"}
         actor: {"$ref": "#/components/schemas/Actor"}
+        about: {"$ref": "#/components/schemas/About"}
+        cause: {"$ref": "#/components/schemas/Cause"}
         data: {"description": "The data of the message, as its publisher wrote it"}
+    About:
+      type: object
+      description: "What the event is about, in words that mean the same for every product. Left out when its publisher did not say it."
+      required: ["source", "kind"]
+      properties:
+        source: {"type": "string", "description": "The system that it comes from"}
+        place: {"type": "string", "description": "Where in the source: a mailbox, a project, a folder"}
+        kind: {"type": "string", "description": "opened, changed, accepted, closed, mentioned, answered, finished or due"}
+        subject: {"type": "string", "description": "The one thing"}
+        thread: {"type": "string", "description": "What belongs together"}
+        revision: {"type": "string", "description": "The state of the subject"}
+        stranger: {"type": "boolean", "description": "True when text of somebody outside the installation stands behind it, or when that is not known. Left out means true."}
+    Cause:
+      type: object
+      description: "The run that caused the event. Left out when none did."
+      required: ["run", "depth"]
+      properties:
+        run: {"type": "string"}
+        depth: {"type": "integer", "minimum": 1, "description": "One more than that of the event which started the run, and 1 for a run that no event started"}
     Actor:
       type: object
       description: "Who caused an event. Left out when nobody did."

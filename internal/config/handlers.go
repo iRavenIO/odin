@@ -2,6 +2,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -27,7 +28,7 @@ import (
 
 const (
 	// Changed is the subject that tells of a write.
-	Changed = "odin.odin.setting.changed"
+	Changed = store.SettingChanged
 
 	// finishWrite is how long what follows a write may take. A caller who goes away does not stop it.
 	finishWrite = 15 * time.Second
@@ -60,14 +61,15 @@ type Setting struct {
 	UpdatedAt *string         `json:"updated_at"`
 }
 
-// Change is the data of the event of a write. Old and New are left out for a secret, and when one of them holds
-// an email address: then LeftOut says so.
+// Change is the data of the event of a write. Only a number and a bool have Old and New. Of every other type LeftOut says
+// that the values are not told, and of a secret nothing does. User is whose key it was, when a key made the change.
 type Change struct {
 	Name    string          `json:"name"`
 	Version int64           `json:"version"`
 	Old     json.RawMessage `json:"old,omitempty"`
 	New     json.RawMessage `json:"new,omitempty"`
 	LeftOut bool            `json:"left_out,omitempty"`
+	User    string          `json:"user,omitempty"`
 }
 
 // view makes the answer of one setting. The version is that of the row, also when the row's value does not count,
@@ -249,7 +251,7 @@ func (s *Service) store(ctx context.Context, def domain.Def, old, value json.Raw
 	if err != nil || done {
 		return nil, err
 	}
-	event, err := s.changed(def, by, Change{Name: def.Name, Version: ifVersion + 1, Old: old, New: value})
+	event, err := s.changed(ctx, def, by, Change{Name: def.Name, Version: ifVersion + 1, Old: old, New: value})
 	if err != nil {
 		return nil, err
 	}
@@ -275,12 +277,16 @@ func (s *Service) store(ctx context.Context, def domain.Def, old, value json.Raw
 	return []queue.Message{event}, nil
 }
 
-// changed is the event of a changed setting. It says of a secret only that it changed.
-func (s *Service) changed(def domain.Def, by queue.Actor, change Change) (queue.Message, error) {
-	if def.Type == "secret" {
-		change.Old, change.New = nil, nil
+// changed is the event of a changed setting. It has the values of a number and a bool. A text can hold an address or a name,
+// and the record of events keeps the message.
+func (s *Service) changed(ctx context.Context, def domain.Def, by queue.Actor, change Change) (queue.Message, error) {
+	if def.Type != "number" && def.Type != "bool" {
+		change.Old, change.New, change.LeftOut = nil, nil, def.Type != "secret"
 	}
-	return s.Store.Event(Changed, by, announced(change))
+	if c := credential.From(ctx); c.Kind == credential.Key {
+		change.User = cmp.Or(c.User, c.Maker)
+	}
+	return s.Store.Event(Changed, by, change)
 }
 
 // send lets the events of a change go and sends them, with a few that waited. It comes after the change is in the
@@ -374,7 +380,7 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// No row is left, so the setting is at version 0.
-	event, err := s.changed(def, proof.Actor(credential.From(r.Context())), Change{Name: def.Name, Old: old, New: def.Default})
+	event, err := s.changed(r.Context(), def, proof.Actor(credential.From(r.Context())), Change{Name: def.Name, Old: old, New: def.Default})
 	if err != nil {
 		return err
 	}

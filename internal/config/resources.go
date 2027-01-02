@@ -589,7 +589,7 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by q
 				w.Value = sealed
 			}
 			if !same {
-				event, err := s.changed(e.Def, by, change)
+				event, err := s.changed(ctx, e.Def, by, change)
 				if err != nil {
 					return nil, err
 				}

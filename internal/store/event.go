@@ -33,7 +33,7 @@ func (s *Store) held(write rq.Stmt, events []queue.Message, wait time.Duration) 
 	if wait > 0 {
 		until = now.Add(wait).UnixMilli()
 	}
-	out := []rq.Stmt{write}
+	out, drop := []rq.Stmt{write}, false
 	for _, e := range events {
 		b, err := json.Marshal(e)
 		if err != nil {
@@ -42,6 +42,16 @@ func (s *Store) held(write rq.Stmt, events []queue.Message, wait time.Duration) 
 		out = append(out, rq.Stmt{SQL: "INSERT INTO odin_event_out (id, tenant_id, message, held_until, created_at) " +
 			"SELECT ?, ?, ?, ?, ? WHERE changes() > 0 ON CONFLICT(id) DO NOTHING",
 			Args: []any{e.ID, s.Tenant, string(b), until, now.UnixMilli()}})
+		change, is, err := s.kept(e, string(b), now)
+		if err != nil {
+			return nil, err
+		}
+		if is {
+			out, drop = append(out, change), true
+		}
+	}
+	if drop {
+		out = append(out, s.dropChanges(now))
 	}
 	return out, nil
 }

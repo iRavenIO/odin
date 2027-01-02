@@ -19,7 +19,7 @@ func Routes(d authz.Deps, s *Service) *authz.Router {
 	if s == nil {
 		return rt
 	}
-	// The installer needs every route but those of the documents.
+	// The installer needs every route but those of the documents and the one of the changes of a setting.
 	open := httpx.OpenDuringInstall()
 	anyone := authz.Rule{AllowAnonymous: true}
 	rt.Handle("GET /odin/v1/install", s.installation, anyone, open)
@@ -32,6 +32,7 @@ func Routes(d authz.Deps, s *Service) *authz.Router {
 	rt.Handle("GET /odin/v1/products", s.optional, anyone, open)
 	rt.Handle("GET /odin/v1/settings", s.list, authz.Rule{Permission: read, Narrow: read}, open)
 	rt.Handle("GET /odin/v1/settings/{name}", s.get, authz.Rule{Permission: read, Narrow: read}, open)
+	rt.Handle("GET /odin/v1/settings/{name}/changes", s.changes, authz.Rule{Permission: read, Narrow: read, KeyForOne: true})
 	rt.Handle("PUT /odin/v1/settings/{name}", s.put, authz.Rule{Permission: write, Narrow: write}, open)
 	rt.Handle("DELETE /odin/v1/settings/{name}", s.remove, authz.Rule{Permission: write, Narrow: write}, open)
 	rt.Handle("GET /odin/v1/resources", s.listResources, authz.Rule{Permission: read}, open)

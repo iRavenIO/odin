@@ -50,7 +50,7 @@ func TestSettingChanged_LeavesOutAnAddress(t *testing.T) {
 			[]string{"plain address", "in a list", "display form", "old with an address, new without", "escaped"}[i])
 		require.NotNil(t, got[i].Actor)
 	}
-	require.Equal(t, map[string]any{"name": plain, "version": 1.0, "old": "", "new": "ask at the desk @ noon"}, data(t, got[5]))
+	require.Equal(t, map[string]any{"name": plain, "version": 1.0, "left_out": true}, data(t, got[5]))
 	noAddress(t, got)
 }
 

@@ -17,6 +17,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/ledger"
+	"github.com/iRavenIO/odin/internal/ledger/ledgertest"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/httpx"
 	"github.com/iRavenIO/odin/pkg/ids"
@@ -184,6 +186,26 @@ func TestRaise_AfterRepeatHours_DeliveredAgain(t *testing.T) {
 	require.Len(t, r.mails(), 1)
 	r.raise(r.key("a"))
 	require.Len(t, r.mails(), 2)
+}
+
+func TestAlerts_AreToldToTheLedger(t *testing.T) {
+	r := newAlerts(t)
+	b := &ledgertest.Book{}
+	r.alerts.Ledger = ledger.Ledger{Teller: b, Installation: "tnt_one"}
+	r.clear(r.key("a"))
+	r.raise(r.key("a"))
+	r.raise(r.key("a"))
+	r.clock.Add(time.Second)
+	over := r.event("huginn.alert.cleared", `{"key":"`+r.key("a")+`"}`)
+	r.send(over)
+	r.send(over)
+	r.raise(r.key("a"))
+	var told []string
+	for _, a := range b.Acts() {
+		told = append(told, a.Event.Action)
+	}
+	require.Equal(t, []string{"alert.raised", "alert.closed", "alert.raised"}, told, "once for each time it begins or ends")
+	require.NotEqual(t, b.Acts()[0].Event.SourceID, b.Acts()[2].Event.SourceID)
 }
 
 func TestClear_Closes_ThenRaiseIsNew(t *testing.T) {

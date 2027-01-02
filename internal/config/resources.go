@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/ledger"
 	"github.com/iRavenIO/odin/internal/mail"
 	"github.com/iRavenIO/odin/internal/proof"
 	"github.com/iRavenIO/odin/internal/publish"
@@ -563,6 +564,7 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by q
 	var (
 		writes []store.Write
 		events []queue.Message
+		told   []ledger.Setting
 	)
 	for _, field := range names {
 		e := t.fields[field]
@@ -594,6 +596,7 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by q
 					return nil, err
 				}
 				events = append(events, event)
+				told = append(told, ledger.Setting{Name: e.Def.Name, Secret: e.Def.Type == "secret", Version: change.Version, Old: change.Old, New: change.New})
 			}
 		}
 		writes = append(writes, w)
@@ -608,7 +611,7 @@ func (s *Service) save(ctx context.Context, t *trial, notes map[string]any, by q
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	events = append(events, event)
-	err = s.Store.PutAll(ctx, writes, by.ID, events...)
+	err = s.Ledger.Changed(ctx, by, told, func() error { return s.Store.PutAll(ctx, writes, by.ID, events...) })
 	if errors.Is(err, store.ErrChanged) {
 		rows, again := s.Store.Values(ctx)
 		if again != nil {

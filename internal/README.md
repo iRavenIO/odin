@@ -8,6 +8,7 @@ The code of the program Odin. Go lets no other module import it. What the other 
 | [`config/`](config/README.md) | The service `config`: routes of settings, resources and the installer |
 | [`domain/`](domain/README.md) | Types and rules that touch no store and no HTTP |
 | [`events/`](events/README.md) | The service `events`: records and lists what happened |
+| [`ledger/`](ledger/README.md) | Tells Vör of what Odin did |
 | [`mail/`](mail/README.md) | The service `mail`: takes requests from the queue, renders templates, sends over SMTP |
 | [`outbox/`](outbox/README.md) | Sends the events that were written with their changes |
 | [`publish/`](publish/README.md) | Writes the cache entries that other services read |

@@ -44,7 +44,7 @@ func Upgrade(ctx context.Context, step string, oldCopiesChecked bool) error {
 	defer stop()
 	var follow sync.Once
 	var followed error
-	job := &upgrade.Job{Rows: st, Cache: a.cache, Queue: a.queue, Publish: pub.Install, Products: a.products,
+	job := &upgrade.Job{Rows: st, Cache: a.cache, Queue: a.queue, Publish: pub.Install, Products: a.products, Image: os.Getenv("ODIN_IMAGE_DIGEST"),
 		Database: a.db.Backup, Out: os.Stdout, Look: 2 * time.Second, Hold: time.Minute, OldCopiesChecked: oldCopiesChecked, WaitLimit: 30 * time.Minute, Now: time.Now,
 		Pending: func(ctx context.Context) (bool, error) { return migrate.Behind(ctx, a.db, product, a.files) },
 		Objects: func(context.Context) (upgrade.Objects, error) {

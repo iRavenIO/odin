@@ -10,6 +10,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/product"
 	"github.com/iRavenIO/odin/pkg/settings"
 	"github.com/iRavenIO/odin/pkg/version"
+	"github.com/iRavenIO/vor/tell"
 )
 
 // Migrations are the files that bring Odin's tables to the form of this program.
@@ -70,6 +71,7 @@ var list = slices.Concat([]settings.Def{
 		within(def("odin.events.keep_days", "number", 400, "admin"), 30, 3650),
 		of(def("odin.alerts.mail_roles", "list", []string{"owner", "admin"}, "admin"), "owner", "admin", "developer", "reader"),
 		within(def("odin.alerts.repeat_hours", "number", 24, "admin"), 1, 720),
+		within(def("odin.ledger.waiting", "number", tell.Most, "admin"), 1000, 1_000_000),
 		within(def("odin.mail.per_address_per_hour", "number", 20, "admin"), 1, 1000),
 	},
 	settings.Resource("network"),

@@ -345,6 +345,7 @@ func TestFinish_WaitsForFinishingWork_OneExec(t *testing.T) {
 		return nil
 	}
 	require.NoError(t, w.run(t, "finish"))
+	require.Len(t, w.queue.Sent(InstalledSubject), 1)
 	require.Equal(t, []string{"finishing", "end"}, w.rows.writes, "version and upgrading_to change in one statement")
 	require.Equal(t, "0.5.0", w.rows.row.Version)
 	require.Len(t, w.alerts(), 3, "the refusal before, then once for each product whose work failed")

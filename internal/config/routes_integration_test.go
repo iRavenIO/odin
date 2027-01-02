@@ -24,15 +24,19 @@ import (
 	odin "github.com/iRavenIO/odin"
 	"github.com/iRavenIO/odin/internal/config"
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/ledger"
+	"github.com/iRavenIO/odin/internal/ledger/ledgertest"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/clock"
+	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/httpx"
 	"github.com/iRavenIO/odin/pkg/logx"
 	"github.com/iRavenIO/odin/pkg/queue"
 	"github.com/iRavenIO/odin/pkg/rq"
 	"github.com/iRavenIO/odin/pkg/testkit"
+	"github.com/iRavenIO/vor/tell"
 )
 
 const (
@@ -484,6 +488,29 @@ func TestSecret_NeverInAnswerLogOrEvent(t *testing.T) {
 	require.NotEmpty(t, w.log.String())
 	testkit.AssertNoSecrets(t, w.log.Bytes(), plain)
 	testkit.AssertNoSecrets(t, []byte(strings.Join(seen, "\n")), plain)
+}
+
+func TestSettings_AreToldToTheLedgerFirst(t *testing.T) {
+	w := newWeb(t)
+	b := &ledgertest.Book{Refuse: errs.New(tell.NotRecorded, map[string]any{"cause": tell.CauseFull})}
+	w.svc.Ledger = ledger.Ledger{Teller: b, Installation: "tnt_one"}
+	refused(t, w.put(t, w.admin, timeout, "700", 0), 503, tell.NotRecorded)
+	_, held := w.row(t, timeout)
+	require.False(t, held, "what cannot be recorded is not done")
+	b.Refuse = nil
+	ok(t, w.put(t, w.admin, timeout, "700", 0))
+	ok(t, w.put(t, w.admin, timeout, "700", 0))
+	refused(t, w.put(t, w.admin, timeout, "800", 0), 409, "version_conflict")
+	b.Refuse = errs.New(tell.NotRecorded)
+	refused(t, w.del(t, w.admin, timeout, 1), 503, tell.NotRecorded)
+	b.Refuse = nil
+	ok(t, w.del(t, w.admin, timeout, 1))
+	acts := b.Acts()
+	require.Len(t, acts, 3, "a write that is sent again changes nothing")
+	require.NoError(t, acts[0].Err)
+	require.True(t, errs.Is(acts[1].Err, "version_conflict"))
+	require.NoError(t, acts[2].Err)
+	require.Equal(t, timeout, acts[0].Event.Targets[0].ID)
 }
 
 func TestDelete_BackToDefault(t *testing.T) {

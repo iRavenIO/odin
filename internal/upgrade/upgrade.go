@@ -28,6 +28,8 @@ const (
 	AlertKey = "odin.upgrade.failed"
 	// StateSubject tells that the state of the installation changed.
 	StateSubject = "odin.odin.install.state"
+	// InstalledSubject tells that a release is in place. Its data is Installed.
+	InstalledSubject = "odin.odin.release.installed"
 
 	lockLife = time.Minute
 	// backupUse is how old a checked copy may be when an upgrade begins with it. The steps run one after another, so
@@ -63,6 +65,8 @@ type Job struct {
 	Queue   queue.Publisher
 	// Publish writes odin:install from the row.
 	Publish func(ctx context.Context) error
+	// Image is the digest of the image of this program, or empty.
+	Image string
 	// Products are those that are on.
 	Products []string
 	Out      io.Writer
@@ -74,6 +78,16 @@ type Job struct {
 	// Look is the time between two looks, WaitLimit the longest wait for the new services.
 	Look, WaitLimit time.Duration
 	Now             func() time.Time
+}
+
+// Installed is the data of InstalledSubject. Image is the digest of the image that installed it, if the deployment tells it.
+type Installed struct {
+	Version string `json:"version"`
+	Image   string `json:"image,omitempty"`
+}
+
+func (j *Job) installed(ctx context.Context) error {
+	return failed("queue", j.Queue.Publish(ctx, InstalledSubject, queue.Actor{}, Installed{version.Release, j.Image}))
 }
 
 // Refused is a step that would not be taken and changed nothing. The program ends with the status 2.

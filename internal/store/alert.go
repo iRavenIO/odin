@@ -70,6 +70,15 @@ func (s *Store) ClearAlert(ctx context.Context, id, key, product string, at int6
 	return err
 }
 
+// OpenAlert gives the alert of a key that is not closed, or nil.
+func (s *Store) OpenAlert(ctx context.Context, key string) (*Alert, error) {
+	found, err := s.alerts(ctx, rq.Stmt{SQL: alertColumns + " AND key = ? AND state <> 'closed'", Args: []any{s.Tenant, key}})
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
 func (s *Store) alertOf(ctx context.Context, where string, arg any) (Alert, error) {
 	found, err := s.alerts(ctx, rq.Stmt{SQL: alertColumns + where, Args: []any{s.Tenant, arg}})
 	if err != nil {

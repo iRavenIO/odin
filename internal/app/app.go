@@ -2,6 +2,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	odin "github.com/iRavenIO/odin"
 	"github.com/iRavenIO/odin/internal/config"
 	"github.com/iRavenIO/odin/internal/events"
+	"github.com/iRavenIO/odin/internal/ledger"
 	"github.com/iRavenIO/odin/internal/mail"
 	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/publish"
@@ -38,6 +40,8 @@ import (
 	"github.com/iRavenIO/odin/pkg/rq"
 	"github.com/iRavenIO/odin/pkg/sealer"
 	"github.com/iRavenIO/odin/pkg/version"
+	"github.com/iRavenIO/vor/send"
+	"github.com/iRavenIO/vor/tell"
 )
 
 const (
@@ -54,7 +58,9 @@ type boot struct {
 	baseURL, tenant, dbURL, cacheURL, queueURL string
 	keyURL, keyRole, keyTokenFile, lockedFile  string
 	httpAddr, internalAddr                     string
-	name                                       instance.Name
+	// Where Vör is, the folder in which the records for it wait, and the file with the key that sends them.
+	vorURL, vorDir, vorTokenFile string
+	name                         instance.Name
 	// products are those that are on.
 	products []string
 	// named are the products of ODIN_PRODUCTS. Without the list it is empty, and migrate makes what EnsureStreams makes without names.
@@ -84,6 +90,7 @@ func readBoot() (boot, error) {
 		baseURL: need("ODIN_BASE_URL"), tenant: need("ODIN_TENANT_ID"), dbURL: need("ODIN_ODIN_DB_URL"),
 		cacheURL: need("ODIN_CACHE_URL"), queueURL: need("ODIN_QUEUE_URL"), keyURL: need("ODIN_KEYSERVICE_URL"),
 		keyTokenFile: os.Getenv("ODIN_KEYSERVICE_TOKEN_FILE"), lockedFile: os.Getenv("ODIN_LOCKED_SETTINGS_FILE"),
+		vorURL: os.Getenv("ODIN_VOR_URL"), vorDir: or("ODIN_VOR_DIR", "/var/lib/odin/vor"), vorTokenFile: or("ODIN_VOR_TOKEN_FILE", "/var/run/odin/vor.token"),
 		httpAddr: or("ODIN_HTTP_ADDR", ":8080"), internalAddr: or("ODIN_INTERNAL_ADDR", ":8081"),
 	}
 	if b.keyTokenFile == "" {
@@ -297,6 +304,16 @@ func (a *app) configService(ctx context.Context) (*config.Service, error) {
 		BaseURL:      a.baseURL, Out: os.Stdout}, nil
 }
 
+// teller tells Vör what this copy of a service did.
+func (a *app) teller() (*tell.Teller, error) {
+	return tell.New(tell.Options{Service: product, Dir: a.vorDir, Address: cmp.Or(a.vorURL, a.baseURL), Audience: a.baseURL,
+		Credential: send.TokenFile(a.vorTokenFile), Install: a.install, Most: func() int64 { return odin.Settings.Int("odin.ledger.waiting") }})
+}
+
+func (a *app) ledger(t ledger.Teller) ledger.Ledger {
+	return ledger.Ledger{Teller: t, Installation: a.tenant}
+}
+
 // settings makes the config service ready and returns its background work.
 func (a *app) settings(ctx context.Context) (*config.Service, []func(context.Context) error, error) {
 	svc, err := a.configService(ctx)
@@ -377,11 +394,24 @@ func Run(ctx context.Context, service string) error {
 		if svc, work, err = a.settings(ctx); err != nil {
 			return err
 		}
+		teller, err := a.teller()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = teller.Close() }()
+		svc.Ledger = a.ledger(teller)
+		work = append(work, func(ctx context.Context) error { teller.Run(ctx); return nil })
 		routes = config.Routes(a.deps(), svc)
 	case "events":
+		teller, err := a.teller()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = teller.Close() }()
 		var stop func()
-		routes, work, stop = a.record(metrics)
+		routes, work, stop = a.record(metrics, a.ledger(teller))
 		defer stop()
+		work = append(work, func(ctx context.Context) error { teller.Run(ctx); return nil })
 	default:
 		routes = config.Routes(a.deps(), nil)
 		if service == "mail" {
@@ -406,7 +436,7 @@ func Run(ctx context.Context, service string) error {
 // record makes the events service, before the settings are started, and returns its routes, its background work
 // and what ends it. A trace store that is down does not make the service unready: the events wait in the queue.
 // One that answers and lacks the files does.
-func (a *app) record(metrics *httpx.Metrics) (*authz.Router, []func(context.Context) error, func()) {
+func (a *app) record(metrics *httpx.Metrics, told ledger.Ledger) (*authz.Router, []func(context.Context) error, func()) {
 	svc := events.New(a.tenant, a.name.Database(product), odin.Settings, a.cache)
 	trace := migrate.NewTraceStore(a.name, product, a.files, odin.Settings, a.cache)
 	a.traceBehind = trace.Behind
@@ -428,7 +458,8 @@ func (a *app) record(metrics *httpx.Metrics) (*authz.Router, []func(context.Cont
 		})
 	}
 	alerts := &events.Alerts{Store: hooks.Store, Queue: a.queue, Cache: a.cache, Settings: odin.Settings,
-		Clock: clock.System{}, BaseURL: a.baseURL}
+		Clock: clock.System{}, BaseURL: a.baseURL, Ledger: told}
+	releases := &events.Releases{Ledger: told, Products: a.products}
 	routes := events.Routes(a.deps(), svc)
 	hooks.Routes(routes)
 	alerts.Routes(routes)
@@ -451,6 +482,9 @@ func (a *app) record(metrics *httpx.Metrics) (*authz.Router, []func(context.Cont
 		func(ctx context.Context) error { waiting.Keep(ctx, hooks.Store, a.queue); return nil },
 		func(ctx context.Context) error {
 			return alerts.Run(ctx, a.queue, events.AlertConsumer, events.AlertSubjects, odin.Settings.Ready)
+		},
+		func(ctx context.Context) error {
+			return releases.Run(ctx, a.queue, events.ReleaseConsumer, odin.Settings.Ready)
 		},
 		func(ctx context.Context) error { trace.Keep(ctx); return nil },
 		func(ctx context.Context) error {

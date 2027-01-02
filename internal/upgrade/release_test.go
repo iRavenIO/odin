@@ -355,10 +355,14 @@ func TestRelease_ThereAndBack(t *testing.T) {
 	_, saved := s.name(oldSettings)
 	before := s.tables()
 
-	// 2. The new program brings no table before expand.
+	// 2. The new program brings no table before expand. A release without a new file of Odin has nothing to refuse.
 	out, err := s.run(s.new, "migrate")
-	require.Error(t, err)
-	require.Contains(t, out, "has not begun")
+	if version.Released[version.Minor(from)]["odin"] == version.Released[version.Minor(to)]["odin"] {
+		require.NoError(t, err, "%s", out)
+	} else {
+		require.Error(t, err)
+		require.Contains(t, out, "has not begun")
+	}
 	require.Equal(t, before, s.tables())
 	s.stay(oldAll...)
 

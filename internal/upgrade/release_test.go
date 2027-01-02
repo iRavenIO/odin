@@ -291,8 +291,8 @@ func (s *site) stay(copies ...*copyOf) {
 	}
 }
 
-// told counts the events of settings in the queue that hold a text.
-func (s *site) told(text string) (n int) {
+// told counts the events in the queue that tell of a version of the setting. They have no text of a setting.
+func (s *site) told(version int64) (n int) {
 	s.t.Helper()
 	nc, err := nats.Connect(s.stack.Var("ODIN_QUEUE_URL"))
 	require.NoError(s.t, err)
@@ -307,7 +307,14 @@ func (s *site) told(text string) (n int) {
 		got := 0
 		for m := range batch.Messages() {
 			got++
-			if bytes.Contains(m.Data(), []byte(text)) {
+			var of struct {
+				Data struct {
+					Name    string
+					Version int64
+				}
+			}
+			require.NoError(s.t, json.Unmarshal(m.Data(), &of))
+			if strings.HasSuffix(brand, "/"+of.Data.Name) && of.Data.Version == version {
 				n++
 			}
 		}
@@ -398,7 +405,8 @@ func TestRelease_ThereAndBack(t *testing.T) {
 	require.Positive(t, s.count("SELECT COUNT(*) FROM odin_event_out"))
 	s.stack.Start("nats")
 	require.Eventually(t, func() bool { return s.count("SELECT COUNT(*) FROM odin_event_out") == 0 }, patience, 500*time.Millisecond)
-	require.Equal(t, 1, s.told("Without a queue"))
+	_, at = s.name(newSettings)
+	require.Equal(t, 1, s.told(at))
 
 	// 7. Back: the database of the backup, and the old release.
 	s.stop(newAll...)

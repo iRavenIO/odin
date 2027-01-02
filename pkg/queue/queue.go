@@ -29,8 +29,11 @@ const (
 	notClustered jetstream.ErrorCode = 10074
 )
 
-// Form is the number of the envelope's form.
+// Form is the number in every envelope. A reader drops a message with another one.
 const Form = 1
+
+// Contract is the version of the contract event-envelope that this package writes and reads.
+const Contract = 2
 
 // Actor is who caused a message. An empty Kind means nobody did: a timer.
 type Actor struct {
@@ -46,6 +49,8 @@ type Message struct {
 	Tenant string          `json:"tenant"`
 	Type   string          `json:"type"`
 	Actor  *Actor          `json:"actor,omitempty"`
+	About  *About          `json:"about,omitempty"`
+	Cause  *Cause          `json:"cause,omitempty"`
 	Data   json.RawMessage `json:"data"`
 }
 

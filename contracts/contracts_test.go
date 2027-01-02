@@ -147,7 +147,7 @@ func TestEveryVersion_ItsExamplesPassAndFail(t *testing.T) {
 			}
 		}
 	}
-	require.Nil(t, Schema("event-envelope", 2))
+	require.Nil(t, Schema("event-envelope", 3))
 	require.Empty(t, Pass("none", 1))
 }
 

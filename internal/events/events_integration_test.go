@@ -568,6 +568,51 @@ func TestKeepDays_SetsTheTTL(t *testing.T) {
 	}
 }
 
+func TestRecord_WhatAnEventIsAbout(t *testing.T) {
+	r := newRig(t, "")
+	r.record(t)
+	told := func(about *queue.About, cause *queue.Cause) queue.Message {
+		m, err := queue.EnvelopeTold(r.env.Tenant, r.subject+"told", queue.Actor{}, map[string]any{}, queue.Told{About: about, Cause: cause}, time.Now())
+		require.NoError(t, err)
+		r.publish(t, m)
+		return m
+	}
+	run := ids.New("run")
+	code := told(&queue.About{Source: "code", Place: "42", Kind: queue.Opened, Subject: "request-7", Revision: "3f2a9c1"}, nil)
+	mail := told(&queue.About{Source: "mail", Place: "box_support", Kind: queue.Answered, Thread: "conversation-12"}, &queue.Cause{Run: run, Depth: 2})
+	caused := told(nil, &queue.Cause{Run: run, Depth: 1})
+	plain := r.message(time.Now(), "plain", `{"n":1}`)
+	r.publish(t, plain)
+	r.settle(t)
+
+	require.Equal(t, []string{code.ID}, found(r.list(t, "kind=opened")))
+	require.Equal(t, []string{mail.ID}, found(r.list(t, "source=mail")))
+	require.Equal(t, []string{code.ID}, found(r.list(t, "place=42")))
+	require.ElementsMatch(t, []string{mail.ID, caused.ID}, found(r.list(t, "run="+run)))
+	require.Equal(t, []string{mail.ID}, found(r.list(t, "kind=answered&run="+run)))
+	require.Empty(t, found(r.list(t, "kind=closed")))
+
+	all := r.list(t, "")
+	require.Len(t, all.Events, 4)
+	for _, e := range all.Events {
+		switch e.ID {
+		case code.ID:
+			require.Equal(t, code.About, e.About)
+			require.Nil(t, e.Cause)
+		case mail.ID:
+			require.Equal(t, mail.About, e.About)
+			require.Equal(t, mail.Cause, e.Cause)
+		case plain.ID:
+			require.Nil(t, e.About)
+			require.Nil(t, e.Cause)
+		}
+	}
+	r.refused(t, "kind=merged", "kind")
+	r.refused(t, "source=a%20b", "source")
+	r.refused(t, "place="+strings.Repeat("a", 201), "place")
+	r.refused(t, "run=a%20b", "run")
+}
+
 func TestMigration_RunsTwice(t *testing.T) {
 	r := newRig(t, "")
 	ctx := context.Background()
@@ -575,9 +620,11 @@ func TestMigration_RunsTwice(t *testing.T) {
 	applied, err := migrate.ClickHouse(ctx, admin, testkit.Stack(t).Name(), "odin", odin.Migrations)
 	require.NoError(t, err)
 	require.Empty(t, applied)
-	file, err := odin.Migrations.ReadFile("migrations/clickhouse/0001_event.sql")
-	require.NoError(t, err)
-	for range 2 {
-		require.NoError(t, admin.Exec(ctx, strings.TrimSuffix(strings.TrimSpace(strings.ReplaceAll(string(file), "{odin}", r.env.Name().Database("odin"))), ";")))
+	for _, name := range []string{"0001_event.sql", "0002_event_about.sql"} {
+		file, err := odin.Migrations.ReadFile("migrations/clickhouse/" + name)
+		require.NoError(t, err)
+		for range 2 {
+			require.NoError(t, admin.Exec(ctx, strings.TrimSuffix(strings.TrimSpace(strings.ReplaceAll(string(file), "{odin}", r.env.Name().Database("odin"))), ";")), name)
+		}
 	}
 }

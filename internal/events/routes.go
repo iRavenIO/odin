@@ -3,6 +3,7 @@ package events
 import (
 	"net/http"
 	"regexp"
+	"slices"
 	"time"
 
 	// Odin's codes and roles are registered by this package when the program starts.
@@ -10,6 +11,7 @@ import (
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/httpx"
 	"github.com/iRavenIO/odin/pkg/ids"
+	"github.com/iRavenIO/odin/pkg/queue"
 )
 
 const (
@@ -22,6 +24,8 @@ const (
 var (
 	typePrefix = regexp.MustCompile(`^[a-z0-9_.-]{1,200}$`)
 	actorID    = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,128}$`)
+	// word is a text of what an event is about, or the id of a run.
+	word = regexp.MustCompile(`^\S{1,200}$`)
 	// rowID is the form of an id of a row, as far as a cursor is concerned.
 	rowID = regexp.MustCompile(`^[\x21-\x7e]{1,64}$`)
 )
@@ -74,10 +78,19 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) error {
 // 31 days.
 func (s *Service) filter(r *http.Request) (Filter, error) {
 	q := r.URL.Query()
-	f := Filter{Type: q.Get("type"), Actor: q.Get("actor"), ID: q.Get("id"), To: s.Clock.Now()}
+	f := Filter{Type: q.Get("type"), Actor: q.Get("actor"), ID: q.Get("id"),
+		Kind: q.Get("kind"), Source: q.Get("source"), Place: q.Get("place"), Run: q.Get("run"), To: s.Clock.Now()}
 	switch {
 	case f.Type != "" && !typePrefix.MatchString(f.Type):
 		return f, httpx.Invalid("type")
+	case f.Kind != "" && !slices.Contains(queue.Kinds(), f.Kind):
+		return f, httpx.Invalid("kind")
+	case f.Source != "" && !word.MatchString(f.Source):
+		return f, httpx.Invalid("source")
+	case f.Place != "" && !word.MatchString(f.Place):
+		return f, httpx.Invalid("place")
+	case f.Run != "" && !word.MatchString(f.Run):
+		return f, httpx.Invalid("run")
 	case f.Actor != "" && !actorID.MatchString(f.Actor):
 		return f, httpx.Invalid("actor")
 	case f.ID != "" && !isID(f.ID):

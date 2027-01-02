@@ -74,7 +74,8 @@ func (r *Recorder) Write(ctx context.Context, batch []*queue.Delivery) error {
 
 // columns names what rowOf fills, in its order. The insert names them, so a column that the table gets later
 // takes its default and breaks nothing.
-var columns = []string{"id", "at", "type", "product", "actor_kind", "actor_id", "ids", "data", "tenant"}
+var columns = []string{"id", "at", "type", "product", "actor_kind", "actor_id", "ids", "data", "tenant",
+	"about_source", "about_place", "about_kind", "cause_run", "about", "cause"}
 
 // rowOf makes the row of a message, in the order of columns. It refuses what the table cannot hold,
 // because one such row would fail the whole insert again and again.
@@ -99,7 +100,23 @@ func rowOf(m queue.Message) ([]any, bool) {
 	if m.Actor != nil {
 		actor = *m.Actor
 	}
-	return []any{m.ID, at.UTC(), m.Type, product, actor.Kind, actor.ID, found, string(data), m.Tenant}, true
+	var about queue.About
+	var cause queue.Cause
+	var aboutText, causeText []byte
+	if m.About != nil {
+		about = *m.About
+		if aboutText, err = json.Marshal(about); err != nil {
+			return nil, false
+		}
+	}
+	if m.Cause != nil {
+		cause = *m.Cause
+		if causeText, err = json.Marshal(cause); err != nil {
+			return nil, false
+		}
+	}
+	return []any{m.ID, at.UTC(), m.Type, product, actor.Kind, actor.ID, found, string(data), m.Tenant,
+		about.Source, about.Place, about.Kind, cause.Run, string(aboutText), string(causeText)}, true
 }
 
 // storable tells whether the store can keep a time, and its TTL reckon with it.

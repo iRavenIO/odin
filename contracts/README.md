@@ -15,18 +15,18 @@ The contracts:
 
 | Name | Newest version | Owner | What it is |
 |---|---|---|---|
-| [`event-envelope`](event-envelope/v1/README.md) | 1 | Odin (`pkg/queue`) | The envelope of every message on the queue |
+| [`event-envelope`](event-envelope/v2/README.md) | 2 | Odin (`pkg/queue`) | The envelope of every message on the queue |
 
 ## Use
 
 A repository tests against the version that its pinned module of Odin holds:
 
 ```go
-for _, e := range contracts.Pass("event-envelope", 1) {
+for _, e := range contracts.Pass("event-envelope", 2) {
 	var m queue.Message
 	require.NoError(t, json.Unmarshal(e.JSON, &m), e.Name)
 }
-for _, e := range contracts.Fail("event-envelope", 1) {
+for _, e := range contracts.Fail("event-envelope", 2) {
 	require.Error(t, check(e.JSON), "%s: %s", e.Name, e.Reason)
 }
 ```

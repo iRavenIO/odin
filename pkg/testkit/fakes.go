@@ -255,6 +255,15 @@ func (f *FakeQueue) Publish(_ context.Context, subject string, actor queue.Actor
 	return f.keep(subject, m)
 }
 
+// PublishTold keeps the message with what it is about and what caused it.
+func (f *FakeQueue) PublishTold(_ context.Context, subject string, actor queue.Actor, data any, told queue.Told) error {
+	m, err := queue.EnvelopeTold(f.tenant, subject, actor, data, told, f.clock.Now())
+	if err != nil {
+		return err
+	}
+	return f.keep(subject, m)
+}
+
 // Send keeps a message that was made before. A second one with its id is the same message.
 func (f *FakeQueue) Send(_ context.Context, m queue.Message) error { return f.keep("odin."+m.Type, m) }
 

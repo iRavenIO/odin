@@ -28,10 +28,5 @@ func init() {
 	errs.Register("version_required", 428, "The header If-Match must name the version that was read.")
 	errs.Register("webhook_limit", 409, "There are as many webhooks as an installation may have.")
 
-	read := []string{"odin.settings.read", "odin.events.read", "odin.webhooks.read", "odin.alerts.read"}
-	authz.RegisterRole("reader", read...)
-	authz.RegisterRole("developer", append(read, "odin.webhooks.write")...)
-	admin := append(read, "odin.settings.write", "odin.documents.write", "odin.webhooks.write", "odin.alerts.write")
-	authz.RegisterRole("admin", admin...)
-	authz.RegisterRole("owner", append(admin, "odin.resources.write")...)
+	authz.RegisterProducts()
 }

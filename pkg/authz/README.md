@@ -5,6 +5,7 @@ Registers the routes of a service and decides who may call each one. There is no
 | File | What it does |
 |---|---|
 | `authz.go` | `Rule`, `RegisterRole`, `RoleHolds`, `Require` |
+| `products.go` | `RegisterProducts` registers the roles of the table in `pkg/product`; `HeldIn` lists what a caller holds in a product |
 | `router.go` | `Router`: every route with one rule, behind the same middleware; a route opened with `httpx.OtherOrigins()` also gets its preflight |
 
 ## Use

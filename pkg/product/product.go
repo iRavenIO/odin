@@ -32,6 +32,9 @@ type Product struct {
 	Streams []Stream
 	// Roles are the product's accounts at the key service. Without one the product has no keys.
 	Roles []Role
+	// Access says what each role of a member holds in the product. Nil is not known yet: the product still registers a list of
+	// its own.
+	Access *Access
 }
 
 // Stream is a stream of commands.
@@ -77,7 +80,12 @@ var all = []Product{
 			{Name: "MAIL", Subject: "odin.cmd.mail.>", Kept: time.Hour, Bytes: 64 << 20, SmallBytes: 16 << 20, Everywhere: true},
 			{Name: "WEBHOOK", Subject: "odin.cmd.odin.webhook", Kept: 5 * day, Bytes: 256 << 20, SmallBytes: 64 << 20, Everywhere: true},
 		},
-		Roles: []Role{both("odin", true)}},
+		Roles: []Role{both("odin", true)},
+		Access: &Access{Roles: ladder(
+			[]string{"odin.settings.read", "odin.events.read", "odin.webhooks.read", "odin.alerts.read"},
+			[]string{"odin.webhooks.write"},
+			[]string{"odin.settings.write", "odin.documents.write", "odin.alerts.write"},
+			[]string{"odin.resources.write"})}},
 	{Name: "huginn", Title: "Huginn", Listed: true, ByDefault: true, Judged: true, Traces: true,
 		Services: []string{"gateway", "catalog", "meter", "jobs"},
 		Roles:    []Role{both("huginn", true, "providers")}},

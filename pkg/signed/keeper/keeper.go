@@ -129,10 +129,30 @@ type Document struct {
 // is made from. Sign never reads them itself: after a change in between, an old body would get the new seq and pass as
 // the current one. It fails with ErrBehind while the store is behind the heads, and with ErrHead without a head.
 func (k *Keeper) Sign(ctx context.Context, typ string, d Document, epoch, seq int64) ([]byte, error) {
-	if err := k.knows(d.Name); err != nil {
+	key, err := k.signer(ctx, d.Name, epoch, seq)
+	if err != nil {
 		return nil, err
 	}
-	now, err := k.current(ctx, d.Name, epoch, seq)
+	return signed.Seal(typ, signed.Payload{Issuer: k.cfg.Issuer, Tenant: k.cfg.Tenant, Subject: d.Subject, Name: d.Name,
+		Epoch: epoch, Seq: seq, IssuedAt: d.IssuedAt, Expires: d.Expires, Body: d.Body}, key.private, key.kid)
+}
+
+// Kid gives the id of the key that Sign would sign with, after every check of Sign and with its errors. It signs nothing. So
+// a product can find that a client already holds the current document, and answer 304 without making one.
+func (k *Keeper) Kid(ctx context.Context, name string, epoch, seq int64) (string, error) {
+	key, err := k.signer(ctx, name, epoch, seq)
+	if err != nil {
+		return "", err
+	}
+	return key.kid, nil
+}
+
+// signer gives the live key when a document of this epoch and seq may be signed with it.
+func (k *Keeper) signer(ctx context.Context, name string, epoch, seq int64) (*opened, error) {
+	if err := k.knows(name); err != nil {
+		return nil, err
+	}
+	now, err := k.current(ctx, name, epoch, seq)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +166,5 @@ func (k *Keeper) Sign(ctx context.Context, typ string, d Document, epoch, seq in
 	if key.epoch != epoch {
 		return nil, ErrEpoch
 	}
-	return signed.Seal(typ, signed.Payload{Issuer: k.cfg.Issuer, Tenant: k.cfg.Tenant, Subject: d.Subject, Name: d.Name,
-		Epoch: epoch, Seq: seq, IssuedAt: d.IssuedAt, Expires: d.Expires, Body: d.Body}, key.private, key.kid)
+	return key, nil
 }

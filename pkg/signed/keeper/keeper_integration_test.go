@@ -272,7 +272,11 @@ func TestSign_AChangeInBetween(t *testing.T) {
 
 	_, err = k.Sign(t.Context(), docType, document("main"), epoch+1, seq)
 	require.ErrorIs(t, err, keeper.ErrEpoch)
+	_, err = k.Kid(t.Context(), "main", epoch+1, seq)
+	require.ErrorIs(t, err, keeper.ErrEpoch)
 	_, err = k.Sign(t.Context(), docType, document("third"), epoch, seq)
+	require.ErrorIs(t, err, keeper.ErrName)
+	_, err = k.Kid(t.Context(), "third", epoch, seq)
 	require.ErrorIs(t, err, keeper.ErrName)
 	_, err = k.ReadState("third")
 	require.ErrorIs(t, err, keeper.ErrName)

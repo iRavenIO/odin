@@ -230,13 +230,17 @@ func (s *stack) signs(k *Keeper) error {
 	require.NoError(s.t, s.raw.QueryRow("SELECT epoch, seq FROM thing_state WHERE name = 'main'").Scan(&epoch, &seq))
 	require.NoError(s.t, s.raw.QueryRow("SELECT public_jwk FROM thing_signing_key WHERE state = 'live'").Scan(&public))
 	b, err := k.Sign(s.t.Context(), "thing+jws", Document{Name: "main", IssuedAt: 1, Expires: 2, Body: []byte("{}")}, epoch, seq)
+	kid, unsigned := k.Kid(s.t.Context(), "main", epoch, seq)
+	require.Equal(s.t, err, unsigned, "Kid refuses what Sign refuses")
 	if err != nil {
 		require.Nil(s.t, b)
+		require.Empty(s.t, kid)
 		return err
 	}
 	var key signed.JWK
 	require.NoError(s.t, json.Unmarshal([]byte(public), &key))
 	require.Equal(s.t, key.Kid, k.live.kid, "signed with a key that is not published")
+	require.Equal(s.t, key.Kid, kid)
 	return nil
 }
 

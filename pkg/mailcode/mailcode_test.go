@@ -13,5 +13,5 @@ func TestLists_EachCodeOnce(t *testing.T) {
 		require.Len(t, slices.Compact(slices.Sorted(slices.Values(list))), len(list), name)
 	}
 	require.Len(t, DagrOutcomes, 7)
-	require.Len(t, DagrReasons, 14)
+	require.Len(t, DagrReasons, 15)
 }

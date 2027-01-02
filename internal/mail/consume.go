@@ -211,6 +211,11 @@ func read(m queue.Message) (r request, ok bool) {
 			return r, false
 		}
 	}
+	for name, form := range rule.forms {
+		if !form.MatchString(r.Data[name]) {
+			return r, false
+		}
+	}
 	for name, most := range rule.lines {
 		if v := r.Data[name]; utf8.RuneCountInString(v) > most || oneLine(v) != v {
 			return r, false

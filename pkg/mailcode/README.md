@@ -4,7 +4,7 @@ The closed lists of codes that a mail of Odin turns into words.
 
 | File | What it does |
 |---|---|
-| `mailcode.go` | `DagrOutcomes` and `DagrReasons`, the codes of Dagr's three mails |
+| `mailcode.go` | `DagrOutcomes` and `DagrReasons`, the codes of three of Dagr's mails |
 
 ## Use
 

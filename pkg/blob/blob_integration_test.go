@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/iRavenIO/odin/pkg/blob"
+	"github.com/iRavenIO/odin/pkg/errs"
 	"github.com/iRavenIO/odin/pkg/ids"
 	"github.com/iRavenIO/odin/pkg/testkit"
 )
@@ -67,4 +68,43 @@ func TestVersions_OfTheStack(t *testing.T) {
 	require.True(t, versions())
 	require.NoError(t, c.SuspendVersioning(t.Context(), bucket))
 	require.True(t, versions(), "old versions stay when versioning is suspended")
+}
+
+func TestFolder_OfTheStack(t *testing.T) {
+	s := testkit.Stack(t).Blob("brokkr")
+	keys := []string{"f/a", "f/b/one", "f/b/two", "f/b.txt", "g"}
+	t.Cleanup(func() {
+		for _, k := range keys {
+			require.NoError(t, s.Delete(context.Background(), k))
+		}
+	})
+	tags := map[string]string{"f/b/": ""}
+	for _, k := range keys {
+		tag, err := s.PutTold(t.Context(), k, strings.NewReader(k), int64(len(k)))
+		require.NoError(t, err)
+		require.NotEmpty(t, tag)
+		tags[k] = tag
+	}
+	var got []string
+	for o, err := range s.Folder(t.Context(), "f/") {
+		require.NoError(t, err)
+		got = append(got, o.Key)
+		require.Equal(t, tags[o.Key], o.ETag)
+		if o.Key == "f/b/" {
+			require.EqualValues(t, -1, o.Size)
+			continue
+		}
+		told, err := s.Stat(t.Context(), o.Key)
+		require.NoError(t, err)
+		require.Equal(t, []any{o.Key, o.Size, o.ETag}, []any{told.Key, told.Size, told.ETag})
+		require.EqualValues(t, len(o.Key), o.Size)
+		require.False(t, told.Modified.IsZero())
+	}
+	require.ElementsMatch(t, []string{"f/a", "f/b/", "f/b.txt"}, got)
+	tag, put, err := s.PutIfAbsentTold(t.Context(), "g", strings.NewReader("x"), 1)
+	require.NoError(t, err)
+	require.False(t, put)
+	require.Empty(t, tag)
+	_, err = s.Stat(t.Context(), "none")
+	require.True(t, errs.Is(err, "not_found"))
 }

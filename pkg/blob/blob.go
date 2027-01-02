@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"iter"
 	"net"
 	"net/http"
 	"net/url"
@@ -41,6 +42,8 @@ type Object struct {
 	Key      string
 	Size     int64
 	Modified time.Time
+	// ETag is that of the store, without quotes. It is the MD5 of the bytes only for some objects.
+	ETag string
 }
 
 // Open prepares the client. It sends nothing.
@@ -180,35 +183,60 @@ const unknownPart = 16 << 20
 
 // Put writes an object, over an older one if there is one. A size of -1 is one that is not known.
 func (s *Store) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	_, err := s.PutTold(ctx, key, r, size)
+	return err
+}
+
+// PutTold is Put, and gives the ETag of what was written.
+func (s *Store) PutTold(ctx context.Context, key string, r io.Reader, size int64) (etag string, err error) {
 	p, err := s.path(key)
 	if err != nil {
-		return err
+		return "", err
 	}
 	o := minio.PutObjectOptions{ContentType: "application/octet-stream"}
 	if size < 0 {
 		o.PartSize = unknownPart
 	}
-	_, err = s.c.PutObject(ctx, s.bucket, p, r, size, o)
-	return fault(err)
+	told, err := s.c.PutObject(ctx, s.bucket, p, r, size, o)
+	return told.ETag, fault(err)
 }
 
 // PutIfAbsent writes an object only if there is none, and tells whether it did. Of several writers one succeeds.
 // The size must be known: the condition holds for an upload in one piece.
 func (s *Store) PutIfAbsent(ctx context.Context, key string, r io.Reader, size int64) (bool, error) {
+	_, put, err := s.PutIfAbsentTold(ctx, key, r, size)
+	return put, err
+}
+
+// PutIfAbsentTold is PutIfAbsent, and gives the ETag of what was written.
+func (s *Store) PutIfAbsentTold(ctx context.Context, key string, r io.Reader, size int64) (etag string, put bool, err error) {
 	p, err := s.path(key)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
 	if size < 0 {
-		return false, errors.New("blob: the size must be known")
+		return "", false, errors.New("blob: the size must be known")
 	}
 	o := minio.PutObjectOptions{ContentType: "application/octet-stream", DisableMultipart: true}
 	o.SetMatchETagExcept("*")
-	_, err = s.c.PutObject(ctx, s.bucket, p, r, size, o)
+	told, err := s.c.PutObject(ctx, s.bucket, p, r, size, o)
 	if minio.ToErrorResponse(err).StatusCode == http.StatusPreconditionFailed {
-		return false, nil
+		return "", false, nil
 	}
-	return err == nil, fault(err)
+	return told.ETag, err == nil, fault(err)
+}
+
+// Stat tells of one object without its bytes.
+func (s *Store) Stat(ctx context.Context, key string) (Object, error) {
+	p, err := s.path(key)
+	if err != nil {
+		return Object{}, err
+	}
+	i, err := s.c.StatObject(ctx, s.bucket, p, minio.StatObjectOptions{})
+	if err != nil {
+		return Object{}, fault(err)
+	}
+	return Object{key, i.Size, i.LastModified, i.ETag}, nil
 }
 
 // Get opens an object. The caller closes it.
@@ -256,32 +284,55 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 
 // List returns up to 1,000 objects whose key begins with prefix, in order, after the key after.
 func (s *Store) List(ctx context.Context, prefix, after string) ([]Object, error) {
-	o := minio.ListObjectsOptions{Prefix: s.prefix + prefix, Recursive: true}
+	o := minio.ListObjectsOptions{Recursive: true}
 	if after != "" {
 		o.StartAfter = s.prefix + after
 	}
 	var out []Object
-	var w wrong
-	for i := range s.c.ListObjectsIter(context.WithValue(ctx, wrongKey{}, &w), s.bucket, o) {
-		if w.is {
+	for i, err := range s.list(ctx, prefix, o) {
+		if err != nil {
+			return nil, err
+		}
+		if out = append(out, i); len(out) == 1000 {
 			break
 		}
-		if i.Err != nil {
-			return nil, fault(i.Err)
-		}
-		out = append(out, Object{strings.TrimPrefix(i.Key, s.prefix), i.Size, i.LastModified})
-		if len(out) == 1000 {
-			return out, nil
-		}
-	}
-	// The client ends the list without a word when the context ended between two pages.
-	if err := ctx.Err(); err != nil {
-		return nil, fault(err)
-	}
-	if w.is {
-		return nil, w.fault()
 	}
 	return out, nil
+}
+
+// Folder gives every object right below a folder and every folder there, in the order of the store, page by page. A folder has a
+// key with a slash at its end and the size -1. prefix is empty or ends with a slash. An error is the last thing that it gives.
+func (s *Store) Folder(ctx context.Context, prefix string) iter.Seq2[Object, error] {
+	return s.list(ctx, prefix, minio.ListObjectsOptions{})
+}
+
+func (s *Store) list(ctx context.Context, prefix string, o minio.ListObjectsOptions) iter.Seq2[Object, error] {
+	o.Prefix = s.prefix + prefix
+	return func(yield func(Object, error) bool) {
+		var w wrong
+		for i := range s.c.ListObjectsIter(context.WithValue(ctx, wrongKey{}, &w), s.bucket, o) {
+			if w.is {
+				break
+			}
+			if i.Err != nil {
+				yield(Object{}, fault(i.Err))
+				return
+			}
+			out := Object{strings.TrimPrefix(i.Key, s.prefix), i.Size, i.LastModified, i.ETag}
+			if !o.Recursive && strings.HasSuffix(i.Key, "/") {
+				out.Size = -1
+			}
+			if !yield(out, nil) {
+				return
+			}
+		}
+		// The client ends the list without a word when the context ended between two pages.
+		if err := ctx.Err(); err != nil {
+			yield(Object{}, fault(err))
+		} else if w.is {
+			yield(Object{}, w.fault())
+		}
+	}
 }
 
 // Versions tells whether the bucket has old versions of objects: versioning is enabled, or it is suspended, which keeps

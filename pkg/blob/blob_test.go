@@ -196,6 +196,20 @@ func TestList_OnlyAListIsTakenForOne(t *testing.T) {
 				return len(out), err
 			},
 		},
+		"a folder": {
+			`<ListBucketResult><IsTruncated>true</IsTruncated><NextContinuationToken>n</NextContinuationToken>` +
+				`<Contents><Key>a</Key><Size>1</Size></Contents></ListBucketResult>`,
+			`<ListBucketResult></ListBucketResult>`, `<ListVersionsResult></ListVersionsResult>`,
+			func(s *Store) (n int, last error) {
+				for _, err := range s.Folder(t.Context(), "") {
+					require.NoError(t, last, "nothing comes after an error")
+					if last = err; err == nil {
+						n++
+					}
+				}
+				return n, last
+			},
+		},
 		"versions": {
 			`<ListVersionsResult><IsTruncated>true</IsTruncated><NextKeyMarker>x</NextKeyMarker><NextVersionIdMarker>y</NextVersionIdMarker>` +
 				`<Version><Key>a</Key><VersionId>v1</VersionId></Version></ListVersionsResult>`,

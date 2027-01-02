@@ -106,3 +106,52 @@ func TestDagr_AnUnknownCodeOrABrokenNameIsDropped(t *testing.T) {
 	got := r.dagr("dagr/not_started", "en", map[string]string{"reason": "late", "name": strings.Repeat("ö", 120), "link": dagrLink})
 	require.Contains(t, got.text, strings.Repeat("ö", 120))
 }
+
+func TestDagr_ConfirmDueAndSeveralInEachLanguage(t *testing.T) {
+	r := newRig(t)
+	for _, lang := range []string{"en", "nl", "de", "fr"} {
+		for template, data := range map[string]map[string]string{
+			"dagr/confirm_due": {"name": "Nightly report", "date": "2027-02-01", "link": dagrLink},
+			"dagr/several":     {"count": "12", "link": dagrLink},
+		} {
+			text := mail.Builtin(template, lang)
+			if lang != "en" {
+				require.NotEqual(t, mail.Builtin(template, "en"), text, "%s in %s", template, lang)
+			}
+			got := r.dagr(template, lang, data)
+			require.Equal(t, text.Subject, got.subject)
+			require.NotContains(t, got.text, "{{")
+			require.Contains(t, got.text, "Acme")
+			require.True(t, strings.HasSuffix(strings.TrimSpace(got.text), "\n\n"+dagrLink), got.text)
+			for name, value := range data {
+				require.Equal(t, 1, strings.Count(got.text, value), "%s of %s in %s", name, template, lang)
+			}
+			if name := data["name"]; name != "" {
+				require.Contains(t, got.text, "\n\n"+name+"\n\n")
+				delete(data, "name")
+				require.NotContains(t, r.dagr(template, lang, data).text, "\n\n\n")
+			}
+		}
+	}
+	require.Empty(t, r.fronts.requests(), "no front end is asked for a mail of Dagr")
+}
+
+func TestDagr_ConfirmDueAndSeveralWithAnotherForm(t *testing.T) {
+	r := newRig(t)
+	n := 0
+	for template, all := range map[string][]map[string]string{
+		"dagr/confirm_due": {{}, {"date": ""}, {"date": "1 February"}, {"date": "2027-13-01"}, {"date": "2027-02-01\n"}, {"date": "2027-02-01", "name": "a\nb"},
+			{"date": "2027-02-01", "name": strings.Repeat("ö", 121)}},
+		"dagr/several": {{}, {"count": ""}, {"count": "1"}, {"count": "-3"}, {"count": "many"}, {"count": "1234567"}},
+	} {
+		for _, data := range all {
+			data["link"] = dagrLink
+			require.Zero(t, r.handle(r.message(ask{template: template, data: data})), "%s: %v", template, data)
+			n++
+		}
+		require.Zero(t, r.handle(r.message(ask{template: template, data: map[string]string{"date": "2027-02-01", "count": "3"}})), "no link")
+		n++
+	}
+	require.Equal(t, float64(n), r.dropped("invalid"))
+	require.Empty(t, r.smtp.heard())
+}

@@ -1,6 +1,8 @@
 package mail
 
 import (
+	"regexp"
+
 	"strings"
 
 	"github.com/iRavenIO/odin/pkg/mailcode"
@@ -26,12 +28,20 @@ type rules struct {
 	// lines are the variables that are one line of at most so many characters. Such a value may be empty. In the
 	// built-in text it is a paragraph of its own, so that the mail reads well without it.
 	lines map[string]int
+	// forms are the variables with a form of their own: a value that has another one makes the request invalid.
+	forms map[string]*regexp.Regexp
 	// plain is a mail that no front end has a template for: the built-in text is the mail.
 	plain bool
 }
 
 // longestName is how long the name of a schedule may be in a mail.
 const longestName = 120
+
+// A day is written the same in every language, and a count is a whole number of at least 2.
+var (
+	dayForm   = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$`)
+	countForm = regexp.MustCompile(`^([2-9]|[1-9]\d{1,5})$`)
+)
 
 // builtins says, for each mail, what must appear in it and what is sent when its
 // template cannot be used.
@@ -105,6 +115,22 @@ var builtins = map[string]builtin{
 		"fr": {"Une planification est suspendue", "Une planification sur {{brand_name}} est suspendue. Elle ne démarre aucune exécution tant que " +
 			"personne ne la reprend.\n\n{{name}}{{reason}}\n\nVoir :\n\n{{link}}"},
 	}},
+	"dagr/confirm_due": {[]string{"date", "link"}, map[string]Text{
+		"en": {"A schedule needs to be confirmed", "Confirm by {{date}} that a schedule at {{brand_name}} is still needed. Without that it is put on hold and starts no run.\n\n" +
+			"{{name}}Confirm:\n\n{{link}}"},
+		"nl": {"Een schema moet worden bevestigd", "Bevestig uiterlijk op {{date}} dat een schema bij {{brand_name}} nog nodig is. Anders wordt het gepauzeerd en start het geen run.\n\n" +
+			"{{name}}Bevestigen:\n\n{{link}}"},
+		"de": {"Ein Zeitplan muss bestätigt werden", "Bestätigen Sie bis zum {{date}}, dass ein Zeitplan bei {{brand_name}} noch gebraucht wird. Sonst wird er angehalten und startet keinen Lauf.\n\n" +
+			"{{name}}Bestätigen:\n\n{{link}}"},
+		"fr": {"Une planification doit être confirmée", "Confirmez au plus tard le {{date}} qu'une planification sur {{brand_name}} est encore nécessaire. Sinon, elle sera suspendue et ne démarrera aucune exécution.\n\n" +
+			"{{name}}Confirmer :\n\n{{link}}"},
+	}},
+	"dagr/several": {[]string{"count", "link"}, map[string]Text{
+		"en": {"Several messages about your schedules", "There are {{count}} new messages about your schedules at {{brand_name}}. They are joined here into one mail.\n\nSee:\n\n{{link}}"},
+		"nl": {"Meerdere berichten over uw schema's", "Er zijn {{count}} nieuwe berichten over uw schema's bij {{brand_name}}. Ze zijn hier samengevoegd in één e-mail.\n\nZie:\n\n{{link}}"},
+		"de": {"Mehrere Nachrichten zu Ihren Zeitplänen", "Es gibt {{count}} neue Nachrichten zu Ihren Zeitplänen bei {{brand_name}}. Sie sind hier in einer E-Mail zusammengefasst.\n\nSiehe:\n\n{{link}}"},
+		"fr": {"Plusieurs messages sur vos planifications", "Il y a {{count}} nouveaux messages sur vos planifications sur {{brand_name}}. Ils sont réunis ici en un seul e-mail.\n\nVoir :\n\n{{link}}"},
+	}},
 	Test: {nil, map[string]Text{
 		"en": {"Test of the mail settings", "This message was sent to test the mail settings of your installation. There is nothing you have to do."},
 		"nl": {"Test van de e-mailinstellingen", "Dit bericht is verstuurd om de e-mailinstellingen van uw installatie te testen. U hoeft niets te doen."},
@@ -113,11 +139,13 @@ var builtins = map[string]builtin{
 	}},
 }
 
-// builtinRules are the rules of the mails that have some. Dagr's three hold a code and the name of a schedule.
+// builtinRules are the rules of the mails that have some. Three of Dagr's hold a code and the name of a schedule.
 var builtinRules = map[string]rules{
 	"dagr/run_ended":     {codes: map[string][]string{"outcome": mailcode.DagrOutcomes}, lines: map[string]int{"name": longestName}, plain: true},
 	"dagr/not_started":   {codes: map[string][]string{"reason": mailcode.DagrReasons}, lines: map[string]int{"name": longestName}, plain: true},
 	"dagr/schedule_held": {codes: map[string][]string{"reason": mailcode.DagrReasons}, lines: map[string]int{"name": longestName}, plain: true},
+	"dagr/confirm_due":   {forms: map[string]*regexp.Regexp{"date": dayForm}, lines: map[string]int{"name": longestName}, plain: true},
+	"dagr/several":       {forms: map[string]*regexp.Regexp{"count": countForm}, plain: true},
 }
 
 // builtinWords are the sentences the built-in texts have for values, so that a mail can be read without a front
@@ -200,6 +228,7 @@ var dagrReasons = map[string]map[string]string{
 		"no_bound":     "No spending bound for all schedules is set.",
 		"no_room":      "Too many scheduled runs were running at the same time.",
 		"refused":      "The service that runs agents refused the start.",
+		"confirm_due":  "Nobody confirmed in time that the schedule is still needed.",
 	},
 	"nl": {
 		"no_keeper":    "Niemand beheert dit schema nog.",
@@ -216,6 +245,7 @@ var dagrReasons = map[string]map[string]string{
 		"no_bound":     "Er is geen uitgavengrens voor alle schema's ingesteld.",
 		"no_room":      "Er liepen te veel geplande runs tegelijk.",
 		"refused":      "De dienst die agents uitvoert heeft de start geweigerd.",
+		"confirm_due":  "Niemand heeft op tijd bevestigd dat het schema nog nodig is.",
 	},
 	"de": {
 		"no_keeper":    "Niemand betreut diesen Zeitplan mehr.",
@@ -232,6 +262,7 @@ var dagrReasons = map[string]map[string]string{
 		"no_bound":     "Es ist keine Ausgabengrenze für alle Zeitpläne festgelegt.",
 		"no_room":      "Es liefen zu viele geplante Läufe gleichzeitig.",
 		"refused":      "Der Dienst, der Agenten ausführt, hat den Start abgelehnt.",
+		"confirm_due":  "Niemand hat rechtzeitig bestätigt, dass der Zeitplan noch gebraucht wird.",
 	},
 	"fr": {
 		"no_keeper":    "Plus personne ne gère cette planification.",
@@ -248,6 +279,7 @@ var dagrReasons = map[string]map[string]string{
 		"no_bound":     "Aucune limite de dépenses n'est définie pour l'ensemble des planifications.",
 		"no_room":      "Trop d'exécutions planifiées étaient en cours en même temps.",
 		"refused":      "Le service qui exécute les agents a refusé le démarrage.",
+		"confirm_due":  "Personne n'a confirmé à temps que la planification est encore nécessaire.",
 	},
 }
 

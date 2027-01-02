@@ -43,13 +43,24 @@ type Members struct {
 	given  bool
 	names  []string
 	values func(ctx context.Context, name string) (map[string]any, error)
+	// ofState is for members that are written only with the numbers of the same store.
+	ofState bool
 }
 
 // WithMembers names the members and the function that gives their values for the head of a name. The function gives
 // every member, each time; a value may be nil. It is called after epoch and seq are read, so a change of a value
 // belongs into one request with Bump: else a slower copy can write the value from before.
 func WithMembers(values func(ctx context.Context, name string) (map[string]any, error), names ...string) Members {
-	return Members{true, slices.Clone(names), values}
+	return Members{given: true, names: slices.Clone(names), values: values}
+}
+
+// WithStateMembers is WithMembers for members that say what holds at the epoch and the seq of the head, a document for
+// example. They are only ever written together with the numbers of the same store. While the store is behind, the ones that
+// were published stay: the older store would put its older document, or none, under the number of the newer one.
+func WithStateMembers(values func(ctx context.Context, name string) (map[string]any, error), names ...string) Members {
+	m := WithMembers(values, names...)
+	m.ofState = true
+	return m
 }
 
 // NoMembers says that the product adds nothing.
@@ -222,7 +233,7 @@ func (r *Reader) swap(ctx context.Context, name string, exists bool, old, next s
 // kid that the head in the cache has. It neither raises nor lowers them and ends nothing: the store stays behind, and
 // nothing is signed. So a list that a product keeps in its head, and that somebody emptied there, is back with the
 // next pass and not only with the next epoch. For a name that is not behind it gives ErrNotBehind and writes nothing,
-// and without a head that can be read ErrHead.
+// and without a head that can be read ErrHead. Members of WithStateMembers are never written so: it gives ErrBehind.
 func (r *Reader) WriteMembers(ctx context.Context, name string) error {
 	if err := r.knows(name); err != nil {
 		return err
@@ -233,6 +244,9 @@ func (r *Reader) WriteMembers(ctx context.Context, name string) error {
 		}
 		if !slices.Contains(r.namesBehind(), name) {
 			return ErrNotBehind
+		}
+		if r.base.Members.ofState {
+			return ErrBehind
 		}
 		seen, old, exists, there, err := r.head(ctx, name)
 		if err != nil {
@@ -261,14 +275,14 @@ func (r *Reader) WriteMembers(ctx context.Context, name string) error {
 
 // Pass writes every head again. The product runs it every 60 seconds in every copy, so that a cache that was emptied
 // has them back. A store that is behind is no error of Pass: Behind and OnBehind say it, and Pass then writes the
-// members of the head that is there.
+// members of the head that is there, except those of WithStateMembers.
 func (r *Reader) Pass(ctx context.Context) error {
 	var failed error
 	for _, name := range r.names {
 		err := r.WriteHead(ctx, name)
 		if errors.Is(err, ErrBehind) {
 			// Without a head there is nothing to keep the numbers of, and another copy may have ended it in between.
-			if err = r.WriteMembers(ctx, name); errors.Is(err, ErrHead) || errors.Is(err, ErrNotBehind) {
+			if err = r.WriteMembers(ctx, name); errors.Is(err, ErrHead) || errors.Is(err, ErrNotBehind) || errors.Is(err, ErrBehind) {
 				err = nil
 			}
 		}

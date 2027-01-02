@@ -295,6 +295,41 @@ paths:
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
+  /odin/v1/me/products:
+    get:
+      operationId: "getMyProducts"
+      summary: "Which products the signed-in person can use, for an app that shows only those. An application that the person signed in to asks for that person, with the scope openid or the mark of the owner. This is a help for showing and no decision: each service still decides each call, and a policy, a limit or a state can refuse a call that stands here. A key is refused."
+      responses:
+        "200":
+          description: "The products with a back end. Cache-Control is private, no-store: the answer belongs to one person, and a role can change."
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/MyProducts"}
+        "401":
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "403":
+          description: "forbidden"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "429":
+          description: "rate_limited"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "500":
+          description: "internal_error"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "503":
+          description: "not_installed, or cache_unavailable: the answer is not known, which never means not installed"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
   /odin/v1/settings:
     get:
       operationId: "listSettings"
@@ -1405,6 +1440,23 @@ components:
         bifrost: {"$ref": "#/components/schemas/Product"}
         dagr: {"$ref": "#/components/schemas/Product"}
         mimir: {"$ref": "#/components/schemas/Product"}
+    MyProducts:
+      type: object
+      required: ["products"]
+      properties:
+        products:
+          type: object
+          description: "The products by name. More can come."
+          additionalProperties: {"$ref": "#/components/schemas/MyProduct"}
+    MyProduct:
+      type: object
+      required: ["installed"]
+      properties:
+        installed: {"type": "boolean", "description": "Whether the installation has the product"}
+        use:
+          type: array
+          description: "What the caller holds in the product, by name: the permissions of the role, of a grant and of a right, and the scopes of the routes that every signed-in person may call. A right for one thing ends in a colon and the thing. An application gets only the scopes that the person allowed it. It is empty when the product is not installed. Without this field it is unknown what the caller holds, which is not nothing."
+          items: {"type": "string"}
     Product:
       type: object
       required: ["enabled"]

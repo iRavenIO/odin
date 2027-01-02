@@ -14,6 +14,7 @@ The service `config`: Odin's settings, the resources (outside systems), and the 
 - `setup.go`: the command `odin setup`: the steps of the installer from a file, with secrets by the name of a file.
 - `public.go`: the public routes `brand`, `portal` and `products`.
 - `changes.go`: the changes of a setting that a product missed.
+- `mine.go`: which products the caller can use, and what they hold in each. It helps to show, and decides nothing.
 - `locked.go`: settings that the deployment sets and nobody can change.
 - `*_test.go`: the tests. `openapi_test.go` holds `openapi.yaml` to the routes of `config` and of `events`. The `program_*` tests start the built program.
 
@@ -35,7 +36,7 @@ go test -run OpenAPI ./internal/config
 - An event is written into the database with its change and then sent. While the queue is away it waits there, and the write succeeds. The event of the installation's state is sent directly: whoever brought the state about does it again.
 - `odin.odin.setting.changed` has the old and the new value of a setting of the type `number` or `bool`. Of a text, a list and a map it says `left_out: true`, and of a secret nothing: the record of events keeps the message, and a text can hold an address. When a key made the change, the actor is the key and `user` is whose key it was.
 - `GET /odin/v1/settings/{name}/changes` (`changes.go`) answers the changes of a setting that a product missed, oldest first, for 90 days. A product keeps the `number` of the last one and asks with `after`. The version alone is not enough, since it begins again when a setting goes back to its default; `after_version` is for a product that has no number yet. `complete` is false when changes may be missing before the first of the answer. A key needs the scope `odin.settings.read:<product>`, which opens this route for the settings of that product and nothing else.
-- Every route but those of the documents and of the changes of a setting is open while the installation is not finished, because the installer needs them.
+- Every route but those of the documents, of the changes of a setting and of what a person can use is open while the installation is not finished, because the installer needs them.
 - A version of a document only rises, also when the document is emptied, and `document_unknown` keeps its name and meaning: an app takes "there are no rules" from a `204` or from this code.
 - The content of a document is in no event, no log and no error.
 - `GET /odin/v1/products` says which optional products are on. A record that is missing or damaged is `503`, never `false`, and the request does not write it again: the upkeep does within a minute. **For clients:** only a `false` that was read means "off". An answer that cannot be read means "unknown", and a client that enforces policy must then close. It asks this route and not the entry with the settings: where that entry does not hold the name yet, `pkg/settings` gives the default.

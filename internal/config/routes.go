@@ -2,6 +2,7 @@ package config
 
 import (
 	"github.com/iRavenIO/odin/pkg/authz"
+	"github.com/iRavenIO/odin/pkg/credential"
 	"github.com/iRavenIO/odin/pkg/httpx"
 )
 
@@ -19,7 +20,7 @@ func Routes(d authz.Deps, s *Service) *authz.Router {
 	if s == nil {
 		return rt
 	}
-	// The installer needs every route but those of the documents and the one of the changes of a setting.
+	// The installer needs every route but those of the documents, of the changes of a setting and of what a person can use.
 	open := httpx.OpenDuringInstall()
 	anyone := authz.Rule{AllowAnonymous: true}
 	rt.Handle("GET /odin/v1/install", s.installation, anyone, open)
@@ -38,6 +39,8 @@ func Routes(d authz.Deps, s *Service) *authz.Router {
 	rt.Handle("GET /odin/v1/resources", s.listResources, authz.Rule{Permission: read}, open)
 	rt.Handle("POST /odin/v1/resources/{name}/test", s.testResource, authz.Rule{Permission: write}, open)
 	rt.Handle("PUT /odin/v1/resources/{name}", s.putResource, authz.Rule{Permission: save}, open)
+	// An app that a person signed in to asks for that person. A key does not: it knows its own scopes.
+	rt.Handle("GET /odin/v1/me/products", s.myProducts, authz.Rule{AllowUser: true, UserScope: credential.OpenID, OwnApp: true})
 	// Every person who is signed in reads a document, also from an application that the owner marked as their own.
 	signedIn := authz.Rule{AllowUser: true, OwnApp: true}
 	drafts := authz.Rule{Permission: draft, Narrow: draft}

@@ -5,6 +5,7 @@ The one table of the products of Odin. A new product comes in by one entry.
 | File | What it does |
 |---|---|
 | `product.go` | `Product`, `Stream`, `Role`, the table, `All`, `Names` |
+| `access.go` | `Access`: what each role of a member holds in a product |
 
 ## Use
 
@@ -20,6 +21,11 @@ traced := product.Names(func(p product.Product) bool { return p.Traces })
 4. Put the name into `openapi.yaml`. A test says where.
 5. A stream makes the sum of the streams larger: see what [`pkg/queue`](../queue/README.md) says before an installation takes the version.
 
+`Access` of an entry is nil while the product still registers its roles in its own program. Odin then answers "unknown" for it. To
+move a product, write its lists here and call `authz.RegisterProducts("<name>")` in its program in place of its own list. `Roles` has the
+permissions of each role, `Grants` those that one member of a role may hold and another not, and `Users` the scopes of the routes
+that every signed-in person may call.
+
 ## Made from the table
 
 | What | Where |
@@ -30,6 +36,7 @@ traced := product.Names(func(p product.Product) bool { return p.Traces })
 | The databases in the trace store | `pkg/migrate`, `internal/resources` |
 | The services that an upgrade waits for, and the migrations that it judges | `internal/upgrade`, `internal/store` |
 | The settings that switch a product on, and the public answer that shows them | `settings.go`, `internal/publish` |
+| What each role holds, and `GET /odin/v1/me/products` | `pkg/authz`, `internal/config` |
 | The keys and roles of the development stack, with the key `odin-<product>-signers` of a product that takes signing keys | `dev/init/keyservice.txt` |
 
 ## Depends on

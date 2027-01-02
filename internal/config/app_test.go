@@ -17,7 +17,7 @@ import (
 )
 
 // Odin has nothing for another application: with the owner's sign-in and every scope there is, it passes only
-// where nobody has to sign in.
+// where nobody has to sign in, and where a person asks what they can use.
 func TestRoutes_ClosedToAnotherApplication(t *testing.T) {
 	issuer := testkit.NewIssuer(t, testkit.Cache(testkit.Clock(time.Now())), testkit.Clock(time.Now()))
 	deps := authz.Deps{Verifier: issuer.Verifier()}
@@ -45,6 +45,10 @@ func TestRoutes_ClosedToAnotherApplication(t *testing.T) {
 	closed := 0
 	for _, r := range routes {
 		if r.Rule.AllowAnonymous {
+			continue
+		}
+		if r.Pattern == "GET /odin/v1/me/products" {
+			require.NoError(t, r.Rule.Decide(caller), r.Pattern)
 			continue
 		}
 		require.Error(t, r.Rule.Decide(caller), r.Pattern)

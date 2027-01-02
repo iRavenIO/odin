@@ -37,7 +37,7 @@ func TestFresh_EveryOtherRouteIs503(t *testing.T) {
 			InstallState: func(context.Context) (string, error) { return state, nil },
 			Verifier:     issuer.Verifier(),
 		}, &config.Service{Cache: c})
-		// Of this service the documents and the changes of a setting are closed. One more is added, as the other services have.
+		// Of this service the documents, the changes of a setting and what a person can use are closed. One more is added, as the other services have.
 		rt.Handle("GET /odin/v1/events", func(w http.ResponseWriter, _ *http.Request) error { return httpx.NoContent(w) },
 			authz.Rule{AllowAnonymous: true})
 		var open []string
@@ -58,7 +58,7 @@ func TestFresh_EveryOtherRouteIs503(t *testing.T) {
 			require.Contains(t, w.Body.String(), `"not_installed"`, route.Pattern)
 		}
 		require.ElementsMatch(t, openRoutes, open)
-		require.Equal(t, 8, closed)
+		require.Equal(t, 9, closed)
 	}
 	require.Empty(t, config.Routes(authz.Deps{Verifier: testkit.NewIssuer(t, testkit.Cache(testkit.Clock(time.Now())),
 		testkit.Clock(time.Now())).Verifier()}, nil).Routes(), "the other services of the program serve no route")

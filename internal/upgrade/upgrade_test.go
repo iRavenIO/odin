@@ -417,6 +417,7 @@ func TestBackup_TheFilesOfTheReleasesBefore(t *testing.T) {
 	}{
 		{"0.6.2", "0.7.0", map[string]int{"odin": 3, "heimdall": 5, "huginn": 4, "saga": 6, "muninn": 8}},
 		{"0.7.0", "0.8.0", map[string]int{"odin": 4, "heimdall": 8, "huginn": 5, "saga": 9, "muninn": 9}},
+		{"0.8.0", "0.9.0", map[string]int{"odin": 4, "heimdall": 13, "huginn": 6, "saga": 9, "muninn": 9}},
 	} {
 		w := newWorld(t, c.installed, c.next)
 		w.rows.applied = c.files

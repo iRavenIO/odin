@@ -17,6 +17,7 @@ var Released = map[string]map[string]Files{
 	"0.6": {"odin": {3, 1}, "heimdall": {5, 0}, "huginn": {4, 3}, "saga": {6, 11}, "muninn": {8, 0}},
 	"0.7": {"odin": {4, 1}, "heimdall": {8, 0}, "huginn": {5, 3}, "saga": {9, 12}, "muninn": {9, 0}},
 	"0.8": {"odin": {4, 1}, "heimdall": {13, 0}, "huginn": {6, 5}, "saga": {9, 12}, "muninn": {9, 0}, "mimir": {0, 0}},
+	"0.9": {"odin": {5, 2}, "heimdall": {13, 0}, "huginn": {6, 5}, "saga": {9, 12}, "muninn": {9, 0}, "mimir": {0, 0}},
 }
 
 // Minor is a release without its patch, "0.4", or "" when it is not a release.

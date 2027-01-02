@@ -22,6 +22,8 @@ import (
 
 	"github.com/iRavenIO/odin/internal/config"
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/ledger"
+	"github.com/iRavenIO/odin/internal/ledger/ledgertest"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/resources"
 	"github.com/iRavenIO/odin/internal/store"
@@ -173,7 +175,10 @@ func TestPut_SavesOnlyAfterPassingTest(t *testing.T) {
 	r, _ := o.one(t, "object_store")
 	require.Equal(t, "unset", r.Status)
 
+	b := &ledgertest.Book{}
+	o.svc.Ledger = ledger.Ledger{Teller: b, Installation: "tnt_one"}
 	a := ok(t, o.save(t, o.owner, "object_store", o.storeFields()))
+	require.Len(t, b.Acts(), 7)
 	var saved config.Resource
 	require.NoError(t, json.Unmarshal([]byte(a.Body), &saved))
 	require.Equal(t, "ok", saved.Status)

@@ -321,6 +321,9 @@ func (j *Job) finish(ctx context.Context) error {
 			if err := j.tell(ctx); err != nil {
 				return err
 			}
+			if err := j.installed(ctx); err != nil {
+				return err
+			}
 		}
 		return j.skip(p, nil)
 	}
@@ -407,6 +410,9 @@ func (j *Job) finish(ctx context.Context) error {
 		return failed("changed", errors.Join(err, errors.New("the installation changed while the step ran: run it again")))
 	}
 	if err := j.tell(ctx); err != nil {
+		return err
+	}
+	if err := j.installed(ctx); err != nil {
 		return err
 	}
 	if err := j.Queue.Publish(ctx, "odin.odin.alert.cleared", queue.Actor{}, map[string]any{"key": AlertKey, "severity": "critical"}); err != nil {

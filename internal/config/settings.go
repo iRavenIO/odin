@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/ledger"
 	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/publish"
 	"github.com/iRavenIO/odin/internal/resources"
@@ -53,6 +54,8 @@ type Service struct {
 	Publisher *publish.Publisher
 	Cache     cache.Client
 	Queue     Queue
+	// Ledger is told of each changed setting before and after.
+	Ledger ledger.Ledger
 	// Tests runs the tests of the resources.
 	Tests *resources.Tester
 	// Documents are the documents that the deployment names.

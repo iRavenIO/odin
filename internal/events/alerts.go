@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/ledger"
 	"github.com/iRavenIO/odin/internal/store"
 	"github.com/iRavenIO/odin/pkg/authz"
 	"github.com/iRavenIO/odin/pkg/cache"
@@ -64,6 +65,8 @@ type Alerts struct {
 	Cache    cache.Client
 	Settings AlertSettings
 	Clock    clock.Clock
+	// Ledger is told of each alert that begins or ends.
+	Ledger ledger.Ledger
 	// BaseURL is the installation's own address, the only one a mail links to.
 	BaseURL string
 }
@@ -115,6 +118,14 @@ func (s *Alerts) Handle(ctx context.Context, m queue.Message) error {
 	}
 	switch {
 	case what == "cleared":
+		// Told first: once the alert is closed, a message that comes again no longer shows that it was this one.
+		open, err := s.Store.OpenAlert(ctx, in.Key)
+		if err != nil {
+			return err
+		}
+		if open != nil && open.LastAt <= at {
+			s.Ledger.Closed(ctx, *open)
+		}
 		return s.Store.ClearAlert(ctx, ids.New(domain.AlertPrefix), in.Key, product, at)
 	case what != "raised" || !domain.Severity(in.Severity):
 		logx.Event(ctx, "alert.refused", logx.ID(m.ID))
@@ -124,6 +135,9 @@ func (s *Alerts) Handle(ctx context.Context, m queue.Message) error {
 		Severity: in.Severity, LastAt: at, Data: s.named(ctx, domain.AlertData(in.Data))})
 	if err != nil {
 		return err
+	}
+	if a.Count == 1 && a.FirstAt == at && a.State != "closed" {
+		s.Ledger.Raised(ctx, a)
 	}
 	return s.deliver(ctx, a)
 }

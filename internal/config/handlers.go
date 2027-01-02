@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/iRavenIO/odin/internal/domain"
+	"github.com/iRavenIO/odin/internal/ledger"
 	"github.com/iRavenIO/odin/internal/outbox"
 	"github.com/iRavenIO/odin/internal/proof"
 	"github.com/iRavenIO/odin/internal/publish"
@@ -267,7 +268,10 @@ func (s *Service) store(ctx context.Context, def domain.Def, old, value json.Raw
 			return nil, err
 		}
 	}
-	if _, err := s.Store.Put(ctx, def.Name, stored, by.ID, ifVersion, event); err != nil {
+	if err := s.Ledger.Changed(ctx, by, []ledger.Setting{{Name: def.Name, Secret: def.Type == "secret", Version: ifVersion + 1, Old: old, New: value}}, func() error {
+		_, err := s.Store.Put(ctx, def.Name, stored, by.ID, ifVersion, event)
+		return err
+	}); err != nil {
 		// Another copy of the program may have taken the same write in between.
 		if done, again := s.repeated(ctx, def, value, by.ID, ifVersion); again == nil && done {
 			return nil, nil
@@ -380,11 +384,13 @@ func (s *Service) remove(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	// No row is left, so the setting is at version 0.
-	event, err := s.changed(r.Context(), def, proof.Actor(credential.From(r.Context())), Change{Name: def.Name, Old: old, New: def.Default})
+	by := proof.Actor(credential.From(r.Context()))
+	event, err := s.changed(r.Context(), def, by, Change{Name: def.Name, Old: old, New: def.Default})
 	if err != nil {
 		return err
 	}
-	if err := s.Store.Delete(r.Context(), def.Name, ifVersion, event); err != nil {
+	told := []ledger.Setting{{Name: def.Name, Secret: def.Type == "secret", Old: old, New: def.Default}}
+	if err := s.Ledger.Changed(r.Context(), by, told, func() error { return s.Store.Delete(r.Context(), def.Name, ifVersion, event) }); err != nil {
 		return err
 	}
 	return s.answerWrite(w, r, def, []queue.Message{event})

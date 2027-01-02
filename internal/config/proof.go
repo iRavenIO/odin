@@ -38,6 +38,7 @@ var proofs = map[string]bool{
 	"odin.dagr.enabled":                             true,
 	"odin.events.keep_days":                         true,
 	"odin.forseti.enabled":                          true,
+	"odin.ledger.waiting":                           true,
 	"odin.mail.per_address_per_hour":                true,
 	"odin.net.allow_private":                        true, // whether an address that a member types reaches the private network
 	"odin.portal.default_language":                  false,

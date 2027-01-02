@@ -14,6 +14,7 @@ Products publish events on the queue. This folder writes each one to the table `
 - `webhooks.go`: the routes of the webhooks and their secrets.
 - `deliver.go`: the consumers `odin-events-webhooks` and `odin-events-deliver`, the tries, the list of calls and the switching off.
 - `alerts.go`: the consumer `odin-events-alerts`, the mails of the alerts, who receives them, and their routes.
+- `releases.go`: the consumer `odin-events-releases`, which tells Vör of each installed release.
 - `*_test.go`: the tests. `relay_integration_test.go` is a relay that stands in for a store that is down or silent.
 
 ## Use

@@ -109,6 +109,7 @@ One key of the cache for each name, without a lifetime: a JSON object with `v`, 
 - Whoever can write only the cache can put an old head back. On a cluster, documents of that state then count as current until the next `Pass`, at most 60 seconds.
 - A head that is not there or cannot be read makes `Sign` fail with `ErrHead`. The next `WriteHead` or `Pass` writes it.
 - **The members while the store is behind.** `WriteMembers(name)` writes the head again with the `epoch`, the `seq` and the `kid` that the head in the cache has, and the members as the product's function gives them now. `Pass` calls it for every name that is behind. So a list that a product keeps in its head, and that somebody emptied in the cache, is back within 60 seconds and not only with the next epoch. It never raises or lowers a number, and it ends nothing: the store stays behind, and nothing is signed. What was read is what is replaced, in one step of the cache. For a name that is not behind it gives `ErrNotBehind` and writes nothing, and without a head that can be read `ErrHead`.
+- **Members that belong to the numbers.** A member that says what holds at the `epoch` and the `seq`, a document for example, is given with `WithStateMembers`. While the store is behind it stays as it was published, and `WriteMembers` gives `ErrBehind`. Else a database that came back from a backup would put its older document, or none, under the newer number.
 
 ## Records
 

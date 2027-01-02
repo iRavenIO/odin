@@ -227,6 +227,24 @@ func TestPass_WritesTheMembersBackWhileBehind(t *testing.T) {
 	require.Equal(t, []any{"sha256:a", "sha256:b", "sha256:c"}, blocked(t, s.heads()["main"]))
 }
 
+// A document in the head belongs to its epoch and seq. The store that is behind has an older one, and does not publish it.
+func TestPass_LeavesTheMembersOfTheStateWhileBehind(t *testing.T) {
+	s, k, l := behindWithAList(t)
+	k.base.Members = WithStateMembers(l.members().values, "blocked")
+	was := s.heads()
+	l.list = nil
+	require.NoError(t, k.Pass(t.Context()))
+	require.Equal(t, was, s.heads())
+	require.ErrorIs(t, k.WriteMembers(t.Context(), "main"), ErrBehind)
+	require.Equal(t, was, s.heads())
+	require.True(t, k.Behind())
+
+	// The next epoch brings the document of the store.
+	_, err := s.start(k, signed.Restored, 0, "restored")
+	require.NoError(t, err)
+	require.Empty(t, blocked(t, s.heads()["main"]))
+}
+
 func TestWriteMembers_OnlyWhileBehind(t *testing.T) {
 	s, l := newStack(t), &listed{list: []string{"sha256:a"}}
 	s.members = l.members()

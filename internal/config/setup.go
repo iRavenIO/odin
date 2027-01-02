@@ -656,7 +656,7 @@ func (s *Service) setupSettings(ctx context.Context, p *Plan, product string, va
 				return err
 			}
 		}
-		event, err := s.changed(one.def, setupActor, change)
+		event, err := s.changed(ctx, one.def, setupActor, change)
 		if err != nil {
 			return err
 		}

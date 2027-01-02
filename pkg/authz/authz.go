@@ -33,6 +33,9 @@ type Rule struct {
 	// RunForOne, with Run, also takes a run whose scope names one thing. The handler must then ask HoldsFor for the one
 	// thing, before every other check.
 	RunForOne bool
+	// KeyForOne also takes a key whose scope is Permission for one thing, behind a colon. The handler must then ask HoldsFor for
+	// the one thing, before every other check.
+	KeyForOne bool
 }
 
 var (
@@ -117,7 +120,10 @@ func (rule Rule) Decide(c credential.Caller) error {
 			return nil
 		}
 	case c.Kind == credential.Key:
-		if rule.Permission != "" && slices.Contains(c.Scopes, rule.Permission) {
+		if rule.Permission != "" && slices.ContainsFunc(c.Scopes, func(held string) bool {
+			name, thing, one := strings.Cut(held, ":")
+			return held == rule.Permission || rule.KeyForOne && one && thing != "" && name == rule.Permission
+		}) {
 			return nil
 		}
 		if rule.AllowUser && c.User != "" && rule.UserScope != "" && rule.UserScope != credential.OpenID &&
@@ -146,6 +152,9 @@ func Require(rule Rule) func(http.Handler) http.Handler {
 	}
 	if rule.RunForOne && !rule.Run || rule.Run && rule.Permission == "" && (!rule.AllowUser || rule.UserScope == "" || rule.UserScope == credential.OpenID) {
 		panic("authz: Run without a scope opens nothing")
+	}
+	if rule.KeyForOne && rule.Permission == "" {
+		panic("authz: KeyForOne without a permission opens nothing")
 	}
 	if rule.Narrow != "" && narrowRights[rule.Narrow] == nil {
 		panic("authz: nobody holds this permission for one thing")

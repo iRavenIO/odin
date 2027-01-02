@@ -49,10 +49,10 @@ func Holds(c credential.Caller, permission string) bool {
 	return RoleHolds(c.Role, permission) || granted(c, permission)
 }
 
-// HoldsFor tells whether the signed-in caller, or the credential of a run, holds the permission for this one thing. A handler
-// behind a Rule that is Narrow or has RunForOne asks this before every other check. Who may write a setting may read it.
+// HoldsFor tells whether the signed-in caller, a key or the credential of a run holds the permission for this one thing. A
+// handler behind a Rule that is Narrow or has RunForOne or KeyForOne asks this before every other check. Who may write a setting may read it.
 func HoldsFor(c credential.Caller, permission, thing string) bool {
-	if c.Kind == credential.Run {
+	if c.Kind == credential.Run || c.Kind == credential.Key {
 		return permission != "" && thing != "" && (slices.Contains(c.Scopes, permission) || slices.Contains(c.Scopes, permission+":"+thing))
 	}
 	if Holds(c, permission) {

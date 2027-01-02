@@ -482,6 +482,55 @@ paths:
           content:
             application/json:
               schema: {"$ref": "#/components/schemas/Error"}
+  /odin/v1/settings/{name}/changes:
+    get:
+      operationId: "listSettingChanges"
+      summary: "The changes of one setting, oldest first, for a product that was not running when they were told. They are kept 90 days. Needs odin.settings.read, or a key with odin.settings.read:<product> for a setting of that product. At most one of after and after_version."
+      parameters:
+        - {"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}
+        - {"name": "after", "in": "query", "description": "The number of the last change that the caller knows.", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+        - {"name": "after_version", "in": "query", "description": "The version that the caller knows, for one that has no number yet. The last change that gave the setting this version counts: versions begin again when a setting goes back to its default. By default 0.", "schema": {"type": "integer", "format": "int64", "minimum": 0}}
+      responses:
+        "200":
+          description: "At most 200 changes"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/SettingChanges"}
+        "400":
+          description: "invalid_request, with details.field"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "401":
+          description: "missing_credentials, invalid_token, invalid_key or wrong_kind_of_key"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "403":
+          description: "forbidden"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "404":
+          description: "setting_unknown"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "429":
+          description: "rate_limited"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "500":
+          description: "internal_error"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
+        "503":
+          description: "not_installed, store_unavailable, cache_unavailable or key_service_unavailable"
+          content:
+            application/json:
+              schema: {"$ref": "#/components/schemas/Error"}
   /odin/v1/resources:
     get:
       operationId: "listResources"
@@ -1400,6 +1449,27 @@ components:
       properties:
         kind: {"type": "string"}
         id: {"type": "string"}
+    SettingChanges:
+      type: object
+      required: ["changes", "complete", "more"]
+      additionalProperties: false
+      properties:
+        changes: {"type": "array", "items": {"$ref": "#/components/schemas/SettingChange"}}
+        complete: {"type": "boolean", "description": "False when changes may be missing between the one that the caller named and the first of these"}
+        more: {"type": "boolean", "description": "True when more follow: ask again with after set to the last number"}
+    SettingChange:
+      type: object
+      required: ["number", "version", "at"]
+      additionalProperties: false
+      properties:
+        number: {"type": "integer", "format": "int64", "description": "It only rises. Keep that of the last change"}
+        version: {"type": "integer", "format": "int64", "description": "The version after the change, 0 when the setting went back to its default"}
+        at: {"type": "string", "format": "date-time"}
+        old: {"description": "The value before, of a number or a bool"}
+        new: {"description": "The value after, of a number or a bool"}
+        left_out: {"type": "boolean", "description": "True for a text, a list and a map: their values are not told. Of a secret nothing is said"}
+        actor: {"$ref": "#/components/schemas/Actor"}
+        user: {"type": "string", "description": "Whose key it was, when a key made the change"}
     Webhook:
       type: object
       required: ["id", "url", "url_shortened", "types", "enabled", "failing_since", "version", "created_by", "created_at", "may_reach_inside"]
